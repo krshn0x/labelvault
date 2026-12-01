@@ -5,13 +5,13 @@ import { fromBase64, toBase64, unhex, type Rpc } from "../shared/chain";
 import { sleep } from "./fixture";
 
 export class SiteError extends Error {
-  constructor(public code: number, message: string) { super(message); }
+  constructor(public code: number, message: string, public issues?: { line: number; message: string }[]) { super(message); }
 }
 
 export function siteClient(url: string, rpc: Rpc) {
   const origin = new URL(url).origin;
   let cookie: string | null = null;
-  async function request<T>(payload?: object, query = "") {
+  async function exchange(payload?: object, query = "") {
     const headers = new Headers(cookie ? { Cookie: cookie } : {});
     if (payload) {
       headers.set("Origin", origin);
@@ -20,12 +20,17 @@ export function siteClient(url: string, rpc: Rpc) {
     const response = await fetch(`${origin}/api/vault${query}`, {
       method: payload ? "POST" : "GET", headers, body: payload ? JSON.stringify(payload) : undefined,
     });
-    const data = await response.json() as T & { error?: string };
-    if (!response.ok) throw new SiteError(response.status, data.error ?? "Site request failed");
+    if (!response.ok) {
+      const data = await response.json() as { error?: string; issues?: SiteError["issues"] };
+      throw new SiteError(response.status, data.error ?? "Site request failed", data.issues);
+    }
     const newCookie = response.headers.get("Set-Cookie");
     if (newCookie) cookie = newCookie.split(";")[0];
     assert.match(response.headers.get("Cache-Control") ?? "", /no-store/);
-    return data;
+    return response;
+  }
+  async function request<T>(payload?: object, query = ""): Promise<T> {
+    return await (await exchange(payload, query)).json() as T;
   }
   async function signIn(signer: KeyPairSigner, checkReplay = false) {
     const { id, message } = await request<{ id: string; message: string }>({ op: "challenge", wallet: signer.address });
@@ -38,6 +43,17 @@ export function siteClient(url: string, rpc: Rpc) {
   async function stage(payload: object) {
     const { id, fingerprint } = await request<{ id: string; fingerprint: string }>({ op: "stage", payload });
     return { id, fingerprint: unhex(fingerprint) };
+  }
+  async function exportLabels(query: string) {
+    const response = await exchange(undefined, query);
+    assert.match(response.headers.get("Content-Type") ?? "", /application\/x-ndjson/);
+    assert.match(response.headers.get("Content-Disposition") ?? "", /attachment/);
+    const body = (await response.text()).trim();
+    return {
+      settled: Number(response.headers.get("X-LabelVault-Settled-Count")),
+      exported: Number(response.headers.get("X-LabelVault-Exported-Count")),
+      rows: body ? body.split("\n").map(line => JSON.parse(line) as unknown) : [],
+    };
   }
   async function publish(id: string, wait = true) {
     for (let attempt = 0; attempt < 24; attempt++) {
@@ -65,5 +81,5 @@ export function siteClient(url: string, rpc: Rpc) {
     }
     throw new Error(`Transaction did not finalize: ${signature}`);
   }
-  return { request, signIn, stage, publish, sign };
+  return { request, signIn, stage, publish, sign, exportLabels };
 }

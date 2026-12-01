@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleHelp,
   Clock3, FileText, Fingerprint, Layers3, LockKeyhole, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
 import { CampaignStatus, SubmissionStatus } from "@/shared/generated/types";
+import type { DatasetIssue } from "@/shared/dataset";
 
 type Provider = ReturnType<ReturnType<typeof getWallets>["get"]>[number];
 type Account = Provider["accounts"][number];
@@ -20,6 +21,8 @@ type Detail = CampaignTile & {
   status: CampaignStatus; mint: string; taskCount: number; submittedCount: number; reward: string;
   price: string; reviewFee: string; treasuryShare: string; buybackShare: string; released: string; vault: string | null;
   prompts: string[]; statuses: { key: string; status: SubmissionStatus | null; self: boolean }[];
+  progress: { unsubmitted: number; awaitingReview: number; accepted: number; rejectedByReviewers: number;
+    rejectedByOrganization: number; settled: number };
   task: Task | null; nextReview: number | null;
 };
 type Config = {
@@ -43,15 +46,15 @@ const encode = new TextEncoder();
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Something went wrong";
 class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public issues?: DatasetIssue[]) { super(message); }
 }
 async function request<T>(body?: Record<string, unknown>, query = ""): Promise<T> {
   const result = await fetch(`/api/vault${query}`, body ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     cache: "no-store",
   } : { cache: "no-store" });
-  const json = await result.json() as { error?: string };
-  if (!result.ok) throw new ApiError(result.status, json.error ?? "Request failed");
+  const json = await result.json() as { error?: string; issues?: DatasetIssue[] };
+  if (!result.ok) throw new ApiError(result.status, json.error ?? "Request failed", json.issues);
   return json as T;
 }
 
@@ -68,32 +71,71 @@ function value(event: FormEvent<HTMLFormElement>, name: string) {
   return String(new FormData(event.currentTarget).get(name) ?? "");
 }
 
-function CampaignForm({ mint, config, onSubmit }: {
-  mint: string | null; config: Config | null | undefined; onSubmit: (payload: Record<string, unknown>) => void;
+type FundingQuote = { taskCount: number; pricePerTask: string; totalDeposit: string; reviewFee: string;
+  treasuryShare: string; buybackShare: string };
+
+function CampaignForm({ mint, config, busy, onSubmit }: {
+  mint: string | null; config: Config | null | undefined; busy: boolean; onSubmit: (payload: Record<string, unknown>) => void;
 }) {
   const [reward, setReward] = useState("1000000");
   const [prompts, setPrompts] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<{ payload: Record<string, unknown>; quote: FundingQuote } | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [importError, setImportError] = useState<{ message: string; issues?: DatasetIssue[] } | null>(null);
   const split = prompts.split("\n").map(line => line.trim()).filter(Boolean);
   const price = config && /^\d{1,20}$/.test(reward) ?
     (BigInt(reward) * 10_000n + BigInt(config.trainerBps) - 1n) / BigInt(config.trainerBps) : null;
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (preview) { onSubmit(preview.payload); return; }
     const random = crypto.getRandomValues(new Uint32Array(2));
     const campaignId = ((BigInt(random[0]) << 32n) + BigInt(random[1])).toString();
-    onSubmit({ kind: "campaign", campaignId, title: value(event, "title"), mint: value(event, "mint"), reward, prompts: split });
+    const campaign = { kind: "campaign", campaignId, title: value(event, "title"), mint: value(event, "mint"), reward };
+    if (!file) { onSubmit({ ...campaign, prompts: split }); return; }
+    setQuoting(true);
+    setImportError(null);
+    try {
+      const extension = file.name.split(".").pop()?.toLowerCase();
+      if (extension !== "csv" && extension !== "jsonl") throw new Error("Choose a CSV or JSONL file");
+      if (file.size > 450_000) throw new Error("The dataset file is too large");
+      const payload = { ...campaign, dataset: { format: extension, text: await file.text() } };
+      const quote = await request<FundingQuote>({ op: "previewCampaign", payload });
+      setPreview({ payload, quote });
+    } catch (error) {
+      setImportError({ message: errorMessage(error), issues: error instanceof ApiError ? error.issues : undefined });
+    } finally {
+      setQuoting(false);
+    }
   }
-  return <form onSubmit={submit} className="form stack">
-    <label>Campaign name<input name="title" required maxLength={90} placeholder="Product sentiment labelling" /></label>
-    <label>Classic SPL mint<input name="mint" required defaultValue={mint ?? ""} placeholder="Token mint address" /></label>
-    <label>Trainer reward per task · base units<input required inputMode="numeric" pattern="[0-9]{1,20}" value={reward} onChange={e => setReward(e.target.value)} /></label>
-    <label>Task prompts · one per line<textarea required rows={5} value={prompts} onChange={e => setPrompts(e.target.value)} placeholder="Classify the sentiment in this product review…" /></label>
-    {price !== null && config && <div className="calculation">
+  const editingDisabled = busy || quoting;
+  return <form onSubmit={event => void submit(event)} onChange={() => { setPreview(null); setImportError(null); }} className="form stack">
+    <label>Campaign name<input name="title" disabled={editingDisabled} required maxLength={90} placeholder="Product sentiment labelling" /></label>
+    <label>Classic SPL mint<input name="mint" disabled={editingDisabled} required defaultValue={mint ?? ""} placeholder="Token mint address" /></label>
+    <label>Trainer reward per task · base units<input disabled={editingDisabled} required inputMode="numeric" pattern="[0-9]{1,20}" value={reward} onChange={e => setReward(e.target.value)} /></label>
+    <label>Import a dataset · CSV or JSONL<input type="file" accept=".csv,.jsonl" disabled={editingDisabled}
+      onChange={event => setFile(event.target.files?.[0] ?? null)} /></label>
+    {file ? <p className="muted">Use a <code>prompt</code> column in CSV or a <code>prompt</code> field on each JSONL line.</p> :
+      <label>Task prompts · one per line<textarea disabled={editingDisabled} required rows={5} value={prompts}
+        onChange={e => setPrompts(e.target.value)} placeholder="Classify the sentiment in this product review…" /></label>}
+    {importError && <div role="alert"><p>{importError.message}</p>{!!importError.issues?.length &&
+      <ul>{importError.issues.map(issue => <li key={`${issue.line}-${issue.message}`}>Line {issue.line} · {issue.message}</li>)}</ul>}</div>}
+    {preview && <div className="calculation" aria-live="polite">
+      <div><span>Price per task</span><strong>{units(preview.quote.pricePerTask)}</strong></div>
+      <div><span>Review fee</span><strong>{units(preview.quote.reviewFee)}</strong></div>
+      <div><span>Treasury / buyback</span><strong>{units(preview.quote.treasuryShare)} / {units(preview.quote.buybackShare)}</strong></div>
+      <div><span>Deposit · {preview.quote.taskCount} tasks · base units</span><strong>{units(preview.quote.totalDeposit)}</strong></div>
+    </div>}
+    {!file && price !== null && config && <div className="calculation">
       <div><span>Price per task</span><strong>{units(price)}</strong></div>
       <div><span>Review fee</span><strong>{units(price * BigInt(config.reviewerBps) / 30_000n)}</strong></div>
       <div><span>Treasury / buyback</span><strong>{units(price * BigInt(config.treasuryBps) / 10_000n)} / {units(price * BigInt(config.buybackBps) / 10_000n)}</strong></div>
       <div><span>Deposit · {split.length} tasks</span><strong>{units(BigInt(split.length) * price)}</strong></div>
     </div>}
-    <button className="button primary" disabled={!config || split.length === 0 || split.length > 200 || price === null || price === 0n}>Fund campaign <ArrowRight size={16} /></button>
+    <button className="button primary" disabled={editingDisabled || !config || price === null || price === 0n ||
+      (!file && (split.length === 0 || split.length > 200))}>
+      {quoting ? "Checking dataset…" : file && !preview ? "Preview funding" : "Fund campaign"} <ArrowRight size={16} />
+    </button>
   </form>;
 }
 
@@ -343,7 +385,7 @@ export default function Home() {
           </section> : create ? <section className="panel stack">
             <button className="text-button" onClick={() => setCreate(false)}><ArrowLeft size={16} /> Campaigns</button>
             <h1>Fund a campaign</h1>
-            <CampaignForm mint={state.mint} config={state.config} onSubmit={submitDraft} />
+            <CampaignForm mint={state.mint} config={state.config} busy={busy} onSubmit={submitDraft} />
           </section> : detail && detail.address === selection ? <>
             <section className="panel campaign-header stack">
               <button className="text-button" onClick={() => select(null)}><ArrowLeft size={16} /> All campaigns</button>
@@ -355,8 +397,10 @@ export default function Home() {
                 <div><span>Released funds</span><strong>{units(detail.released)}</strong></div>
                 <div><span>Tasks submitted</span><strong>{detail.submittedCount} / {detail.taskCount}</strong></div>
               </div>
+              <p className="muted">{detail.progress.unsubmitted} unsubmitted · {detail.progress.awaitingReview} awaiting review · {detail.progress.accepted} accepted · {detail.progress.rejectedByReviewers + detail.progress.rejectedByOrganization} rejected · {detail.progress.settled} settled</p>
               <div className="line owner-controls"><span className="muted">Token base units · <Address value={detail.mint} label="Mint" /></span>
                 {owner && <div className="actions">
+                  {detail.progress.settled > 0 && <a className="button outline" href={`/api/vault?campaign=${detail.address}&export=jsonl`} download>Export settled labels</a>}
                   {detail.status === CampaignStatus.Open && <button className="button outline" disabled={busy}
                     onClick={() => transact("close", { campaign: detail.address })}>Close · release {units(BigInt(detail.price) * BigInt(detail.taskCount - detail.submittedCount))}</button>}
                   <button className="button primary" disabled={busy || BigInt(detail.released) === 0n}

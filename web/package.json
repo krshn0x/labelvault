@@ -13,7 +13,7 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "check": "tsc --noEmit",
-    "test:backend": "node --import tsx --test cli/review-queue.test.ts",
+    "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts",
     "demo": "tsx cli/rehearse.ts",
     "generate:client": "node scripts/generate-client.mjs",
     "seed:devnet": "tsx cli/seed.ts",

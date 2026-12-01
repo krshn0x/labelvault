@@ -1,0 +1,12 @@
+[features]
+resolution = true
+
+[programs.localnet]
+labelvault = "5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn"
+
+[programs.devnet]
+labelvault = "5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn"
+
+[provider]
+cluster = "Localnet"
+wallet = "~/.config/solana/id.json"

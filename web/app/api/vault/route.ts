@@ -1,0 +1,448 @@
+import { env } from "cloudflare:workers";
+import { and, asc, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
+import { createNoopSigner, getAddressEncoder, type Address, type Instruction } from "@solana/kit";
+import { fetchMaybeToken } from "@solana-program/token";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { challenges, content, reviewerRequests, sessions } from "@/db/schema";
+import {
+  APPROVAL_WINDOW, DEVNET_RPC, asAddress, ata, campaignPda, chain, configPda, encoder, ensureAta,
+  fromBase64, hashText, hex, reviewPda, reviewerPda, rpcFor, submissionPda, unhex, unsignedTransaction,
+} from "@/shared/chain";
+import {
+  CampaignStatus, SubmissionStatus, LABELVAULT_PROGRAM_ADDRESS,
+  getApproveReviewerInstruction, getClaimReviewFeeInstruction, getCloseCampaignInstruction,
+  getCreateCampaignInstruction, getInitializeConfigInstruction, getRejectSubmissionInstruction,
+  getSettleSubmissionInstruction, getSubmitAnswerInstruction, getSubmitReviewInstruction,
+  getWithdrawReleasedInstruction,
+} from "@/shared/generated";
+import { visibleAnswer } from "@/shared/visibility";
+
+const walletAddress = z.string().transform((value, ctx) => {
+  try { return asAddress(value); }
+  catch { ctx.addIssue({ code: "custom", message: "Invalid Solana address" }); return z.NEVER; }
+});
+const uint64 = z.string().regex(/^\d{1,20}$/).transform(BigInt).refine(v => v <= 2n ** 64n - 1n);
+const taskIndex = z.number().int().min(0).max(199);
+const text = z.string().trim().min(1).max(8_000);
+const payload = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("campaign"), campaignId: uint64, mint: walletAddress,
+    reward: uint64.refine(v => v > 0n), title: z.string().trim().min(1).max(90),
+    prompts: z.array(text.max(2_000)).min(1).max(200) }),
+  z.object({ kind: z.literal("answer"), campaign: walletAddress, taskIndex, body: text }),
+  z.object({ kind: z.literal("review"), campaign: walletAddress, taskIndex, body: text,
+    approve: z.boolean(), rating: z.number().int().min(1).max(5) }),
+  z.object({ kind: z.literal("reason"), campaign: walletAddress, taskIndex, body: text }),
+]);
+const draftId = z.string().uuid();
+const requestSchema = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("challenge"), wallet: walletAddress }),
+  z.object({ op: z.literal("signIn"), id: draftId, signature: z.string().min(80).max(100) }),
+  z.object({ op: z.literal("signOut") }),
+  z.object({ op: z.literal("stage"), payload }),
+  z.object({ op: z.literal("publish"), id: draftId }),
+  z.object({ op: z.literal("requestReviewAccess") }),
+  z.object({ op: z.literal("build"), version: z.union([z.literal(0), z.literal(1)]), action: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("draft"), id: draftId }),
+    z.object({ kind: z.literal("setup"), treasury: walletAddress, buyback: walletAddress }),
+    z.object({ kind: z.literal("approve"), reviewer: walletAddress }),
+    z.object({ kind: z.literal("close"), campaign: walletAddress }),
+    z.object({ kind: z.literal("withdraw"), campaign: walletAddress }),
+    z.object({ kind: z.literal("settle"), campaign: walletAddress, taskIndex }),
+    z.object({ kind: z.literal("claim"), campaign: walletAddress, taskIndex }),
+  ]) }),
+]);
+
+type Row = typeof content.$inferSelect;
+type Db = ReturnType<typeof getDb>;
+type Chain = ReturnType<typeof chain>;
+type Campaign = NonNullable<Awaited<ReturnType<Chain["campaign"]>>>;
+type Submission = NonNullable<Awaited<ReturnType<Chain["submissions"]>>[number]>;
+class RequestError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+const SESSION_AGE = 8 * 60 * 60;
+const CHALLENGE_AGE = 5 * 60 * 1000;
+const privateHeaders = { "Cache-Control": "private, no-store", Vary: "Cookie" };
+const stringify = (value: unknown) => JSON.stringify(value, (_, data) => typeof data === "bigint" ? data.toString() : data);
+const response = (data: unknown, status = 200, headers = {}) =>
+  new Response(stringify(data), { status,
+    headers: { "Content-Type": "application/json", ...privateHeaders, ...headers } });
+
+function sessionCookie(request: Request) {
+  return new URL(request.url).protocol === "https:" ? "__Host-labelvault" : "labelvault";
+}
+function cookie(request: Request, token: string, age: number) {
+  const name = sessionCookie(request);
+  return `${name}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${name.startsWith("__Host") ? "; Secure" : ""}`;
+}
+function sessionToken(request: Request) {
+  const name = sessionCookie(request);
+  return request.headers.get("Cookie")?.split(";").map(v => v.trim()).find(v => v.startsWith(`${name}=`))?.split("=")[1];
+}
+async function currentWallet(request: Request, db: Db) {
+  const token = sessionToken(request);
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
+  const [session] = await db.select().from(sessions).where(eq(sessions.digest, await hashText(token)));
+  return session && session.expires > Date.now() ? asAddress(session.wallet) : null;
+}
+async function getDraft(db: Db, id: string, wallet: Address) {
+  const [row] = await db.select().from(content).where(and(eq(content.id, id), eq(content.author, wallet)));
+  if (!row) throw new RequestError(404, "Saved content was not found");
+  return row;
+}
+async function publishedContent(db: Db, kind: string, account: string) {
+  const [row] = await db.select().from(content)
+    .where(and(eq(content.kind, kind), eq(content.account, account), isNotNull(content.published)));
+  return row;
+}
+async function loadCampaign(ledger: Chain, key: Address) {
+  const campaign = await ledger.campaign(key);
+  if (!campaign) throw new RequestError(404, "Campaign is not finalized on-chain");
+  return campaign;
+}
+async function loadSubmission(ledger: Chain, campaign: Address, index: number) {
+  const key = await submissionPda(campaign, index);
+  const [submission] = await ledger.submissions([key], campaign);
+  return { key, submission };
+}
+function ownerOnly(campaign: Campaign, wallet: Address) {
+  if (campaign.owner !== wallet) throw new RequestError(403, "Connect the campaign owner wallet");
+}
+const needsRpc = () => rpcFor(env.SOLANA_RPC_URL || DEVNET_RPC);
+const bytes = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+const contentHash = (salt: string, body: string) => hashText(`labelvault-v1:${salt}:${body}`);
+
+async function stage(db: Db, ledger: Chain, wallet: Address, input: z.output<typeof payload>) {
+  let account: Address;
+  let campaign: Address;
+  let index: number | null = null;
+  let body: string;
+  switch (input.kind) {
+    case "campaign":
+      campaign = account = await campaignPda(wallet, input.campaignId);
+      if (await ledger.campaign(account)) throw new RequestError(409, "This campaign already exists");
+      body = stringify(input);
+      break;
+    default: {
+      campaign = input.campaign;
+      index = input.taskIndex;
+      const data = await loadCampaign(ledger, campaign);
+      if (index >= data.taskCount) throw new RequestError(400, "Task is outside the campaign");
+      const { key, submission } = await loadSubmission(ledger, campaign, index);
+      account = key;
+      if (input.kind === "answer" && (submission || data.status === CampaignStatus.Closed)) {
+        throw new RequestError(409, "This task is unavailable for submissions");
+      }
+      if (input.kind === "review") {
+        if (wallet === data.owner || !await ledger.reviewer(wallet)) throw new RequestError(403, "This wallet cannot review this campaign");
+        if (submission?.status !== SubmissionStatus.AwaitingReview || submission.trainer === wallet ||
+            await ledger.review(key, wallet)) throw new RequestError(409, "This task is unavailable for review");
+        account = await reviewPda(key, wallet);
+      }
+      if (input.kind === "reason") {
+        ownerOnly(data, wallet);
+        if (submission?.status !== SubmissionStatus.Accepted) throw new RequestError(409, "Only an accepted answer can be rejected");
+      }
+      body = stringify(input);
+    }
+  }
+  const salt = bytes();
+  const fingerprint = await contentHash(salt, body);
+  const id = crypto.randomUUID();
+  await db.insert(content).values({ id, kind: input.kind, account, campaign, taskIndex: index,
+    author: wallet, fingerprint, salt, body, created: Date.now() });
+  return { id, fingerprint };
+}
+
+async function publish(db: Db, ledger: Chain, row: Row, wallet: Address) {
+  const input = payload.parse(JSON.parse(row.body));
+  const campaign = asAddress(row.campaign);
+  const data = await ledger.campaign(campaign);
+  if (!data) throw new RequestError(409, "Awaiting on-chain finality");
+  let matches = false;
+  if (input.kind === "campaign") {
+    matches = data.owner === wallet && data.mint === input.mint && data.reward === input.reward &&
+      data.taskCount === input.prompts.length && data.campaignId === input.campaignId;
+  } else {
+    const { key, submission } = await loadSubmission(ledger, campaign, input.taskIndex);
+    if (!submission) throw new RequestError(409, "Awaiting on-chain finality");
+    if (input.kind === "answer") matches = submission.trainer === wallet && hex(submission.answerHash) === row.fingerprint;
+    if (input.kind === "reason") matches = data.owner === wallet && submission.status === SubmissionStatus.RejectedByOrganization &&
+      hex(submission.reasonHash) === row.fingerprint;
+    if (input.kind === "review") {
+      const review = await ledger.review(key, wallet);
+      matches = !!review && review.approve === input.approve && review.rating === input.rating &&
+        hex(review.noteHash) === row.fingerprint;
+    }
+  }
+  if (!matches) throw new RequestError(409, "Awaiting finalized on-chain content that matches this draft");
+  if (row.published !== null) return;
+  try {
+    const changed = await db.update(content).set({ published: Date.now() })
+      .where(and(eq(content.id, row.id), isNull(content.published))).returning({ id: content.id });
+    if (changed.length) return;
+  } catch (error) {
+    const existing = await publishedContent(db, row.kind, row.account);
+    if (existing && existing.id !== row.id) {
+      throw new RequestError(409, "Different content is already published for this account");
+    }
+    throw error;
+  }
+  if ((await getDraft(db, row.id, wallet)).published === null) throw new RequestError(409, "Retry content confirmation");
+}
+
+async function buildDraft(ledger: Chain, row: Row, wallet: Address) {
+  const input = payload.parse(JSON.parse(row.body));
+  const campaign = asAddress(row.campaign);
+  const signer = createNoopSigner(wallet);
+  const fingerprint = unhex(row.fingerprint);
+  if (input.kind === "campaign") {
+    return getCreateCampaignInstruction({
+      owner: signer, campaign, config: await configPda(), mint: input.mint,
+      escrow: await ata(campaign, input.mint), ownerToken: await ata(wallet, input.mint),
+      campaignId: input.campaignId, trainerReward: input.reward, taskCount: input.prompts.length,
+    });
+  }
+  const { key: submission } = await loadSubmission(ledger, campaign, input.taskIndex);
+  if (input.kind === "answer") return getSubmitAnswerInstruction({
+    trainer: signer, campaign, submission, taskIndex: input.taskIndex, answerHash: fingerprint,
+  });
+  if (input.kind === "reason") return getRejectSubmissionInstruction({
+    owner: signer, campaign, submission, reasonHash: fingerprint,
+  });
+  return getSubmitReviewInstruction({ reviewer: signer, campaign, submission,
+    reviewerProfile: await reviewerPda(wallet), review: await reviewPda(submission, wallet),
+    approve: input.approve, rating: input.rating, noteHash: fingerprint });
+}
+
+type Action = Extract<z.output<typeof requestSchema>, { op: "build" }>["action"];
+async function buildAction(db: Db, ledger: Chain, wallet: Address, action: Action): Promise<Instruction[]> {
+  const signer = createNoopSigner(wallet);
+  if (action.kind === "draft") return [await buildDraft(ledger, await getDraft(db, action.id, wallet), wallet)];
+  if (action.kind === "setup") return [getInitializeConfigInstruction({
+    admin: signer, config: await configPda(), trainerBps: 4_000, reviewerBps: 3_000,
+    treasuryBps: 1_500, buybackBps: 1_500, approvalWindowSecs: APPROVAL_WINDOW,
+    treasuryWallet: action.treasury, buybackWallet: action.buyback,
+  })];
+  if (action.kind === "approve") {
+    const config = await ledger.config();
+    if (config?.admin !== wallet) throw new RequestError(403, "Connect the admin wallet");
+    return [getApproveReviewerInstruction({ admin: signer, config: await configPda(),
+      reviewer: action.reviewer, reviewerProfile: await reviewerPda(action.reviewer) })];
+  }
+  const campaign = action.campaign;
+  const data = await loadCampaign(ledger, campaign);
+  const common = { campaign, escrow: await ata(campaign, data.mint) };
+  if (action.kind === "close") {
+    ownerOnly(data, wallet);
+    return [getCloseCampaignInstruction({ owner: signer, campaign })];
+  }
+  if (action.kind === "withdraw") {
+    ownerOnly(data, wallet);
+    return [await ensureAta(signer, wallet, data.mint), getWithdrawReleasedInstruction({
+      ...common, owner: signer, ownerToken: await ata(wallet, data.mint),
+    })];
+  }
+  const { key: submission, submission: current } = await loadSubmission(ledger, campaign, action.taskIndex);
+  if (!current) throw new RequestError(404, "Submission is not finalized");
+  if (action.kind === "claim") {
+    return [await ensureAta(signer, wallet, data.mint), getClaimReviewFeeInstruction({
+      ...common, submission, reviewer: signer, review: await reviewPda(submission, wallet),
+      reviewerToken: await ata(wallet, data.mint),
+    })];
+  }
+  const config = await ledger.config();
+  if (!config) throw new RequestError(409, "The program has no finalized configuration");
+  const payees = [current.trainer, config.treasuryWallet, config.buybackWallet];
+  return [
+    ...await Promise.all([...new Set(payees)].map(payee => ensureAta(signer, payee, data.mint))),
+    getSettleSubmissionInstruction({ ...common, submission, caller: signer, config: await configPda(),
+      trainerToken: await ata(current.trainer, data.mint), treasuryToken: await ata(config.treasuryWallet, data.mint),
+      buybackToken: await ata(config.buybackWallet, data.mint) }),
+  ];
+}
+
+function parsedBody(row: Row) {
+  return JSON.parse(row.body) as { body: string };
+}
+
+async function getTask(ledger: Chain, rows: Row[], wallet: Address,
+  data: Campaign, campaign: Address, reviewer: boolean, index: number, current: Submission | null) {
+  if (!current) return null;
+  const key = await submissionPda(campaign, index);
+  const owner = wallet === data.owner;
+  const trainer = wallet === current.trainer;
+  const personalReview = reviewer ? await ledger.review(key, wallet) : null;
+  const answer = rows.find(row => row.kind === "answer" && row.taskIndex === index &&
+    row.author === current.trainer && row.fingerprint === hex(current.answerHash));
+  const pending = current.status === SubmissionStatus.AwaitingReview;
+  const canReview = !!answer && reviewer && !owner && !trainer && !personalReview && pending;
+  const visible = visibleAnswer(answer ? parsedBody(answer).body : undefined, current.status, { trainer, owner, canReview });
+  const notes = trainer && !pending
+    ? await Promise.all(rows.filter(row => row.kind === "review" && row.taskIndex === index).map(async row => {
+        const review = await ledger.review(key, asAddress(row.author));
+        return review && hex(review.noteHash) === row.fingerprint
+          ? { body: parsedBody(row).body, approve: review.approve, rating: review.rating } : null;
+      })) : [];
+  const reason = (trainer || owner) && current.status === SubmissionStatus.RejectedByOrganization
+    ? rows.find(row => row.kind === "reason" && row.taskIndex === index &&
+      row.author === data.owner && row.fingerprint === hex(current.reasonHash)) : undefined;
+  const matches = personalReview && personalReview.approve === (current.status !== SubmissionStatus.RejectedByReviewers);
+  return {
+    key, index, status: current.status, windowEnd: current.windowEnd, trainer: current.trainer,
+    visible, fingerprint: hex(current.answerHash),
+    canReview, canClaim: !pending && !!matches && !personalReview?.feeClaimed,
+    claimed: personalReview?.feeClaimed ?? false, notes: notes.filter(Boolean),
+    reason: reason ? parsedBody(reason).body : null, queuedAt: answer?.published ?? null,
+  };
+}
+
+export async function GET(request: Request) {
+  try {
+    const db = getDb();
+    const wallet = await currentWallet(request, db);
+    const identity = { program: LABELVAULT_PROGRAM_ADDRESS, mint: env.LABELVAULT_MINT || null };
+    if (!wallet) return response({ ...identity, wallet: null });
+    const rpc = needsRpc();
+    const ledger = chain(rpc);
+    const url = new URL(request.url);
+    const selection = url.searchParams.get("campaign");
+    const selectedIndex = url.searchParams.get("task");
+    const [config, reviewer, published, drafts] = await Promise.all([
+      ledger.config(), ledger.reviewer(wallet),
+      db.select().from(content).where(and(eq(content.kind, "campaign"), isNotNull(content.published)))
+        .orderBy(desc(content.published)).limit(100),
+      db.select({ id: content.id, kind: content.kind, campaign: content.campaign, taskIndex: content.taskIndex })
+        .from(content).where(and(eq(content.author, wallet), isNull(content.published)))
+        .orderBy(desc(content.created)).limit(20),
+    ]);
+    const admin = config?.admin === wallet;
+    const requests = admin ? await db.select().from(reviewerRequests).orderBy(asc(reviewerRequests.created)).limit(50) : [];
+    const pendingRequests = [];
+    for (const item of requests) {
+      if (!await ledger.reviewer(asAddress(item.wallet))) pendingRequests.push(item);
+    }
+    const campaigns = published.map(row => ({ address: row.account, title: JSON.parse(row.body).title, owner: row.author }));
+    const selected = selection
+      ? published.find(row => row.account === selection) ?? await publishedContent(db, "campaign", selection)
+      : undefined;
+    let detail = null;
+    if (selection && !selected) throw new RequestError(404, "Campaign was not found");
+    if (selected) {
+      const key = asAddress(selected.account);
+      const data = await loadCampaign(ledger, key);
+      const metadata = payload.parse(JSON.parse(selected.body));
+      if (metadata.kind !== "campaign" || data.owner !== selected.author || data.campaignId !== metadata.campaignId ||
+          data.mint !== metadata.mint || data.reward !== metadata.reward || data.taskCount !== metadata.prompts.length) {
+        throw new RequestError(409, "Published campaign does not match its on-chain account");
+      }
+      const keys = await Promise.all(metadata.prompts.map((_, index) => submissionPda(key, index)));
+      const [submissions, token, rows] = await Promise.all([
+        ledger.submissions(keys, key), fetchMaybeToken(rpc, await ata(key, data.mint), { commitment: "finalized" }),
+        db.select().from(content).where(and(eq(content.campaign, key), isNotNull(content.published))),
+      ]);
+      const statuses = submissions.map((submission, index) => ({
+        key: keys[index], index, status: submission?.status ?? null, self: submission?.trainer === wallet,
+      }));
+      const index = selectedIndex === null ? null : taskIndex.parse(Number(selectedIndex));
+      if (index !== null && index >= data.taskCount) throw new RequestError(404, "Task was not found");
+      let nextReview = null;
+      if (reviewer && data.owner !== wallet) {
+        const candidates = rows.flatMap(row => {
+          const index = row.taskIndex;
+          if (row.kind !== "answer" || index === null) return [];
+          const submission = submissions[index];
+          if (submission?.status !== SubmissionStatus.AwaitingReview || submission.trainer === wallet ||
+              row.author !== submission.trainer || row.fingerprint !== hex(submission.answerHash)) return [];
+          return [{ index, published: row.published ?? 0 }];
+        }).sort((a, b) => a.published - b.published || a.index - b.index);
+        const next = await ledger.firstUnreviewed(candidates.map(({ index }) => keys[index]), wallet);
+        nextReview = candidates[next]?.index ?? null;
+      }
+      const task = index === null ? null : await getTask(ledger, rows, wallet, data, key, reviewer, index, submissions[index]);
+      detail = { ...data, address: key, title: metadata.title, prompts: metadata.prompts, vault: token.exists ? token.data.amount : null,
+        statuses, task, nextReview };
+    }
+    return response({ ...identity, wallet, admin, reviewer, config, campaigns, detail, pendingRequests, drafts });
+  } catch (error) {
+    if (error instanceof RequestError) return response({ error: error.message }, error.status);
+    if (error instanceof z.ZodError) return response({ error: "Invalid task selection" }, 400);
+    console.error("Vault read failed", error instanceof Error ? error.message : "unknown");
+    return response({ error: "Chain or storage is unavailable. Retry to refresh verified data." }, 503);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const origin = new URL(request.url).origin;
+    if (request.headers.get("Origin") !== origin) throw new RequestError(403, "Invalid request origin");
+    if (!request.headers.get("Content-Type")?.startsWith("application/json")) throw new RequestError(415, "Expected JSON");
+    const raw = await request.text();
+    if (raw.length > 450_000) throw new RequestError(413, "Request is too large");
+    const input = requestSchema.parse(JSON.parse(raw));
+    const db = getDb();
+    if (input.op === "challenge") {
+      const id = crypto.randomUUID();
+      const issued = Date.now();
+      const expires = issued + CHALLENGE_AGE;
+      const message = `${new URL(origin).host} wants you to sign in with your Solana account:
+${input.wallet}
+
+Sign in to LabelVault.
+
+URI: ${origin}
+Version: 1
+Nonce: ${id.replaceAll("-", "")}
+Issued At: ${new Date(issued).toISOString()}
+Expiration Time: ${new Date(expires).toISOString()}`;
+      await db.delete(challenges).where(lt(challenges.expires, issued));
+      await db.insert(challenges).values({ id, wallet: input.wallet, message, expires });
+      return response({ id, message });
+    }
+    if (input.op === "signIn") {
+      const [challenge] = await db.select().from(challenges).where(eq(challenges.id, input.id));
+      if (!challenge || challenge.expires <= Date.now()) throw new RequestError(401, "Sign-in challenge expired");
+      const key = await crypto.subtle.importKey("raw", Uint8Array.from(getAddressEncoder().encode(asAddress(challenge.wallet))),
+        { name: "Ed25519" }, false, ["verify"]);
+      const signature = fromBase64(input.signature);
+      if (signature.length !== 64 || !await crypto.subtle.verify("Ed25519", key, signature, encoder.encode(challenge.message))) {
+        throw new RequestError(401, "Wallet signature did not match the challenge");
+      }
+      const consumed = await db.delete(challenges).where(eq(challenges.id, input.id)).returning();
+      if (!consumed.length || consumed[0].expires <= Date.now()) throw new RequestError(401, "Sign-in challenge was already used or expired");
+      const token = bytes();
+      const now = Date.now();
+      const old = sessionToken(request);
+      await db.delete(sessions).where(lt(sessions.expires, now));
+      if (old) await db.delete(sessions).where(eq(sessions.digest, await hashText(old)));
+      await db.insert(sessions).values({ digest: await hashText(token), wallet: challenge.wallet, expires: now + SESSION_AGE * 1000 });
+      return response({ wallet: challenge.wallet }, 200, { "Set-Cookie": cookie(request, token, SESSION_AGE) });
+    }
+    const wallet = await currentWallet(request, db);
+    if (!wallet) throw new RequestError(401, "Sign in with your wallet");
+    if (input.op === "signOut") {
+      await db.delete(sessions).where(eq(sessions.digest, await hashText(sessionToken(request)!)));
+      return response({}, 200, { "Set-Cookie": cookie(request, "", 0) });
+    }
+    const rpc = needsRpc();
+    const ledger = chain(rpc);
+    if (input.op === "stage") return response(await stage(db, ledger, wallet, input.payload));
+    if (input.op === "publish") {
+      await publish(db, ledger, await getDraft(db, input.id, wallet), wallet);
+      return response({ published: true });
+    }
+    if (input.op === "requestReviewAccess") {
+      await db.insert(reviewerRequests).values({ wallet, created: Date.now() }).onConflictDoNothing();
+      return response({ requested: true });
+    }
+    const instructions = await buildAction(db, ledger, wallet, input.action);
+    return response({ transaction: await unsignedTransaction(rpc, wallet, instructions, input.version) });
+  } catch (error) {
+    if (error instanceof RequestError) return response({ error: error.message }, error.status);
+    if (error instanceof SyntaxError || error instanceof z.ZodError) return response({ error: "Check the submitted fields and try again" }, 400);
+    console.error("Vault write failed", error instanceof Error ? error.message : "unknown");
+    return response({ error: "The request could not be completed. Verify account balances and try again." }, 503);
+  }
+}

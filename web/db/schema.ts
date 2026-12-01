@@ -1,0 +1,38 @@
+import { sql } from "drizzle-orm";
+import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+export const challenges = sqliteTable("wallet_challenges", {
+  id: text().primaryKey(),
+  wallet: text().notNull(),
+  message: text().notNull(),
+  expires: integer().notNull(),
+}, (t) => [index("challenge_expiry").on(t.expires)]);
+
+export const sessions = sqliteTable("wallet_sessions", {
+  digest: text().primaryKey(),
+  wallet: text().notNull(),
+  expires: integer().notNull(),
+}, (t) => [index("session_expiry").on(t.expires)]);
+
+export const content = sqliteTable("vault_content", {
+  id: text().primaryKey(),
+  kind: text().notNull(),
+  account: text().notNull(),
+  campaign: text().notNull(),
+  taskIndex: integer("task_index"),
+  author: text().notNull(),
+  fingerprint: text().notNull(),
+  salt: text().notNull(),
+  body: text().notNull(),
+  created: integer().notNull(),
+  published: integer(),
+}, (t) => [
+  index("content_campaign").on(t.campaign, t.kind, t.published),
+  index("content_author").on(t.author, t.published),
+  uniqueIndex("content_published_account").on(t.kind, t.account).where(sql`${t.published} is not null`),
+]);
+
+export const reviewerRequests = sqliteTable("reviewer_requests", {
+  wallet: text().primaryKey(),
+  created: integer().notNull(),
+});

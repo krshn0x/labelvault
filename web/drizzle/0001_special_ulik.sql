@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `content_published_account` ON `vault_content` (`kind`,`account`) WHERE "vault_content"."published" is not null;

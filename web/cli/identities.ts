@@ -8,4 +8,8 @@ if (!dir) throw new Error("Set LABELVAULT_IDENTITY_DIR to a private directory ou
 const { created } = await createMissingIdentities(dir);
 const { addresses, dir: resolved } = await loadIdentities(dir);
 log({ identityDir: resolved, created, addresses,
-  next: "Set the Worker variable LABELVAULT_MINT to the mint address before running the hosted seed" });
+  next: [
+    "Back up this directory; reviewer fees and payout funds are unrecoverable without it",
+    "Build the Worker with LABELVAULT_MINT set to the mint address",
+    "Confirm treasury and buyback before passing them as LABELVAULT_TREASURY and LABELVAULT_BUYBACK; the config is permanent",
+  ] });

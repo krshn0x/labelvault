@@ -91,3 +91,48 @@ test("identity directories inside the repository are refused", async () => {
   await assert.rejects(createMissingIdentities(inside), rejectsWith(/outside the repository/));
   await assert.rejects(loadIdentities(new URL("../", import.meta.url).pathname), rejectsWith(/outside the repository/));
 });
+
+const LEGACY_ROLES = ["trainer", "reviewer-1", "reviewer-2", "reviewer-3", "mint"];
+
+test("a five-identity directory gains treasury and buyback without touching existing keys", () => withDir(async dir => {
+  await createMissingIdentities(dir);
+  for (const role of ["treasury", "buyback"]) await unlink(join(dir, `${role}.json`));
+  const original = new Map<string, string>();
+  for (const role of LEGACY_ROLES) original.set(role, await readFile(join(dir, `${role}.json`), "utf8"));
+  await assert.rejects(loadIdentities(dir), rejectsWith(/treasury\.json, buyback\.json/));
+  assert.deepEqual((await createMissingIdentities(dir)).created, ["treasury", "buyback"]);
+  for (const role of LEGACY_ROLES) assert.equal(await readFile(join(dir, `${role}.json`), "utf8"), original.get(role), role);
+  for (const role of ["treasury", "buyback"]) assert.equal((await stat(join(dir, `${role}.json`))).mode & 0o777, 0o600);
+  const ids = await loadIdentities(dir);
+  assert.equal(ids.treasury.address, ids.addresses.treasury);
+  assert.equal(ids.buyback.address, ids.addresses.buyback);
+  assert.notEqual(ids.treasury.address, ids.buyback.address);
+  assert.deepEqual((await createMissingIdentities(dir)).created, []);
+}));
+
+test("an existing treasury or buyback key is kept, never regenerated", () => withDir(async dir => {
+  const donor = `${dir}-donor`;
+  await createMissingIdentities(donor);
+  await createMissingIdentities(dir);
+  await unlink(join(dir, "treasury.json"));
+  const chosen = await readFile(join(donor, "trainer.json"), "utf8");
+  await writeFile(join(dir, "treasury.json"), chosen, { mode: 0o600 });
+  assert.deepEqual((await createMissingIdentities(dir)).created, []);
+  assert.equal(await readFile(join(dir, "treasury.json"), "utf8"), chosen);
+  assert.equal((await loadIdentities(dir)).treasury.address, (await loadIdentities(donor)).trainer.address);
+  await rm(donor, { recursive: true, force: true });
+}));
+
+test("payout identities follow the same permission, uniqueness and admin rules", () => withDir(async dir => {
+  await createMissingIdentities(dir);
+  const buyback = join(dir, "buyback.json");
+  await chmod(buyback, 0o640);
+  await assert.rejects(loadIdentities(dir), rejectsWith(/buyback\.json has mode 640/));
+  await chmod(buyback, 0o600);
+  const ids = await loadIdentities(dir);
+  await assert.rejects(loadIdentities(dir, { exclude: [ids.treasury.address] }), rejectsWith(/treasury\.json reuses an address/));
+  const original = await readFile(buyback, "utf8");
+  await writeFile(buyback, await readFile(join(dir, "reviewer-1.json"), "utf8"), { mode: 0o600 });
+  await assert.rejects(loadIdentities(dir), rejectsWith(/buyback\.json reuses an address/));
+  await writeFile(buyback, original, { mode: 0o600 });
+}));

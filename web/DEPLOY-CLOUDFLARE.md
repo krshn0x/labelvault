@@ -16,7 +16,19 @@ This runbook deploys the existing app and API as the Worker `labelvault-devnet`,
 LABELVAULT_IDENTITY_DIR=~/.config/labelvault/devnet npm run identities:devnet
 ```
 
-Copy the `mint` address it prints, and back up that directory. The mint does not need to exist on chain before the deploy: the demo's session-1 seed creates it later.
+The command works offline. It creates any missing keypair in a private directory outside the repository (directory `0700`, files `0600`), never overwrites an existing file, and prints public addresses only. Rerunning it is safe. Back up the directory: reviewer fees and payout funds cannot be recovered without it.
+
+| Identity | File | Role | Public address (devnet demo) |
+| --- | --- | --- | --- |
+| Trainer | `trainer.json` | Submits answers; receives the trainer reward | `3fs61ctVqLCoA8uSqrtyTdWGNV38BbLT1X8K1SzyCv3t` |
+| Reviewer 1 | `reviewer-1.json` | Approved reviewer; claims review fees | `5dzuAqpEvjphndLYo6U3NcM6or3drZgUqoxKXpmSfH9F` |
+| Reviewer 2 | `reviewer-2.json` | Approved reviewer; claims review fees | `J81d87vE7ZNRt5RMYmwv9tmMQRLDP4xcYc195RGHsbaD` |
+| Reviewer 3 | `reviewer-3.json` | Approved reviewer; tiebreak vote | `kF27eD8HVHCTXSVaXEobEhgtt5ARexkMVLFVAqX7fDW` |
+| Mint | `mint.json` | Six-decimal test mint; `LABELVAULT_MINT` | `GJR36giGvHx5XjK5Kj3bTR7uP1KK8Hw3EtdrG79fkmtf` |
+| Treasury | `treasury.json` | Candidate `LABELVAULT_TREASURY` payout wallet | `5jrnymU5omm411xjUv88R1ribR25peXzBC5ZCBES8rDo` |
+| Buyback | `buyback.json` | Candidate `LABELVAULT_BUYBACK` payout wallet | `Bw5Mcme8YMPTtFtyvvS6yUdqAmxdWCjTvgC6mC7NBChV` |
+
+None of these accounts exists on devnet yet and none is funded. The mint is created by the session-1 seed. Treasury and buyback need no SOL to receive payouts: settlement creates their token accounts and the caller pays. They only need SOL later to move those tokens. The treasury and buyback keys are never passed to the config automatically; the seed still requires `LABELVAULT_TREASURY` and `LABELVAULT_BUYBACK` explicitly, because the config cannot be changed after initialization.
 
 ## 1. Sign in to Cloudflare (you)
 
@@ -38,13 +50,13 @@ Copy the `database_id` it prints. If Wrangler offers to update a config file, de
 ```sh
 export LABELVAULT_DEPLOY=cloudflare
 export LABELVAULT_D1_DATABASE_ID=<database_id from step 2>
-export LABELVAULT_MINT=<mint from step 0>
+export LABELVAULT_MINT=GJR36giGvHx5XjK5Kj3bTR7uP1KK8Hw3EtdrG79fkmtf
 npm run build
-npm run check:deploy
+LABELVAULT_IDENTITY_DIR=~/.config/labelvault/devnet npm run check:deploy
 npx wrangler deploy --dry-run --config dist/server/wrangler.json
 ```
 
-`check:deploy` must print `PASS built Worker config`. The dry run must list exactly `env.DB (labelvault-devnet)` and `env.LABELVAULT_MINT`. Without `LABELVAULT_DEPLOY=cloudflare` the build keeps the local placeholder database and is not deployable.
+`check:deploy` must print `PASS built Worker config` and `PASS LABELVAULT_MINT matches identity mint.json`. The dry run must list exactly `env.DB (labelvault-devnet)` and `env.LABELVAULT_MINT`. Without `LABELVAULT_DEPLOY=cloudflare` the build keeps the local placeholder database and is not deployable.
 
 ## 4. Apply the D1 migrations [approval]
 
@@ -100,3 +112,17 @@ Then open the site in a browser with a wallet set to devnet. The header shows "S
 ## Updating
 
 Rebuild with the same three variables and run `npx wrangler deploy --config dist/server/wrangler.json` [approval]. Secrets persist across deploys; vars are replaced by the config. A new migration needs its own reviewed `migrations apply --remote` [approval].
+
+## Before initializing the protocol (manual confirmation)
+
+The deploy does not initialize anything. `initialize_config` is permanent and permissionless: whoever signs it first becomes admin, and the treasury and buyback wallets can never be changed. Confirm each item below before approving the session-1 seed.
+
+| Item | Current value | What to confirm |
+| --- | --- | --- |
+| Admin and campaign owner | `HvG242XHR2QFBai1vwJDPBNuW64ssp43LhFJgV9dn5pg` (`~/.config/solana/id.json`, the default for `LABELVAULT_KEYPAIR` and `Anchor.toml`'s wallet) | That you control this key and intend it to be the permanent admin. Nothing in the repository names an intended admin. |
+| Program upgrade authority | `DsDDDEA5Q9mnJSj2HB51Pc1UCEDrmGGbCc2CdaQYJmmJ` | Who holds it. It is not in this machine's Solana config, and it can replace the program at any time. The deployed program is byte-identical to this source (SHA-256 `941a1fa3…f9a7`). |
+| Treasury | Generated `5jrnymU5omm411xjUv88R1ribR25peXzBC5ZCBES8rDo`, or a wallet of your choice | The exact address to pass as `LABELVAULT_TREASURY` |
+| Buyback | Generated `Bw5Mcme8YMPTtFtyvvS6yUdqAmxdWCjTvgC6mC7NBChV`, or a wallet of your choice | The exact address to pass as `LABELVAULT_BUYBACK` |
+| Config account | `7AyBzaYkXh27X4NmJBnDENBpiw8TfrgVFPvwJAGsopoD` must not exist | `solana account 7AyBzaYkXh27X4NmJBnDENBpiw8TfrgVFPvwJAGsopoD --url devnet` reports `AccountNotFound` immediately before initializing |
+
+After initialization, check that the on-chain admin, treasury and buyback equal the values above. If anyone else initialized first, this program ID cannot be used for the demo.

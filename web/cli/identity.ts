@@ -6,13 +6,17 @@ import { createKeyPairSignerFromBytes, type Address, type KeyPairSigner } from "
 
 // Persistent demo identities. Each file is a solana-keygen style JSON array of 64 bytes
 // (32-byte seed followed by the public key). Only addresses ever leave this module.
-export const IDENTITY_ROLES = ["trainer", "reviewer-1", "reviewer-2", "reviewer-3", "mint"] as const;
+// treasury and buyback are dedicated payout wallets: only their addresses are used on chain, and
+// they are never funded or passed to the config automatically (LABELVAULT_TREASURY/BUYBACK stay explicit).
+export const IDENTITY_ROLES = ["trainer", "reviewer-1", "reviewer-2", "reviewer-3", "mint", "treasury", "buyback"] as const;
 export type IdentityRole = typeof IDENTITY_ROLES[number];
 export type Identities = {
   dir: string;
   trainer: KeyPairSigner;
   reviewers: [KeyPairSigner, KeyPairSigner, KeyPairSigner];
   mint: KeyPairSigner;
+  treasury: KeyPairSigner;
+  buyback: KeyPairSigner;
   addresses: Record<IdentityRole, Address>;
 };
 
@@ -105,13 +109,13 @@ export async function loadIdentities(dirInput: string, options: { exclude?: stri
   const missing = [];
   for (const role of IDENTITY_ROLES) if (!await exists(fileFor(dir, role))) missing.push(`${role}.json`);
   if (missing.length) throw new IdentityError(`Missing identities in ${dir}: ${missing.join(", ")}; run npm run identities:devnet`);
-  const [trainer, r1, r2, r3, mint] = await Promise.all(IDENTITY_ROLES.map(role => loadKeypair(fileFor(dir, role), role)));
-  const signers = [trainer, r1, r2, r3, mint];
+  const signers = await Promise.all(IDENTITY_ROLES.map(role => loadKeypair(fileFor(dir, role), role)));
+  const [trainer, r1, r2, r3, mint, treasury, buyback] = signers;
   const addresses = Object.fromEntries(IDENTITY_ROLES.map((role, i) => [role, signers[i].address])) as Record<IdentityRole, Address>;
   const seen = new Set<string>(options.exclude ?? []);
   for (const role of IDENTITY_ROLES) {
     if (seen.has(addresses[role])) throw new IdentityError(`${role}.json reuses an address held by another role or the admin`);
     seen.add(addresses[role]);
   }
-  return { dir, trainer, reviewers: [r1, r2, r3], mint, addresses };
+  return { dir, trainer, reviewers: [r1, r2, r3], mint, treasury, buyback, addresses };
 }

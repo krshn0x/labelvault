@@ -9,6 +9,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateKeyPairSigner } from "@solana/kit";
 import { checkWorkerConfig } from "./deploy-config";
+import { loadIdentities } from "./identity";
 import { SiteError, siteClient } from "./site-client";
 import { DEVNET_RPC, rpcFor } from "../shared/chain";
 import { LABELVAULT_PROGRAM_ADDRESS } from "../shared/generated";
@@ -26,6 +27,17 @@ const sqlFiles = migrationsDir
 const journal = JSON.parse(await readFile(resolve(web, "drizzle/meta/_journal.json"), "utf8")) as { entries: { tag: string }[] };
 const problems = checkWorkerConfig(config, { sqlFiles, journalTags: journal.entries.map(e => e.tag) });
 record("built Worker config", problems.length === 0, problems.join("; ") || `${config.name}, D1 ${config.d1_databases?.[0]?.database_name}, mint ${config.vars?.LABELVAULT_MINT}`);
+
+// Optional: the identity directory's mint must be the one baked into the Worker. Only addresses are compared.
+const identityDir = process.env.LABELVAULT_IDENTITY_DIR;
+if (identityDir) {
+  try {
+    const { addresses } = await loadIdentities(identityDir);
+    record("LABELVAULT_MINT matches identity mint.json", config.vars?.LABELVAULT_MINT === addresses.mint, addresses.mint);
+  } catch (error) {
+    record("identity directory", false, error instanceof Error ? error.message : "could not load");
+  }
+}
 
 const site = process.env.LABELVAULT_SITE;
 if (site) {

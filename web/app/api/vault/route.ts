@@ -7,8 +7,9 @@ import { getDb } from "@/db";
 import { challenges, content, reviewerRequests, sessions } from "@/db/schema";
 import {
   APPROVAL_WINDOW, DEVNET_RPC, asAddress, ata, campaignPda, chain, configPda, encoder, ensureAta,
-  fromBase64, hashText, hex, reviewPda, reviewerPda, rpcFor, submissionPda, unhex, unsignedTransaction,
+  fromBase64, hashText, hex, reviewPda, reviewerPda, rpcFor, submissionPda, unhex, unsignedTransaction, type Rpc,
 } from "@/shared/chain";
+import { NetworkError, isLoopbackUrl, verifyDevnetRpc } from "@/shared/network";
 import {
   CampaignStatus, SubmissionStatus, LABELVAULT_PROGRAM_ADDRESS,
   getApproveReviewerInstruction, getClaimReviewFeeInstruction, getCloseCampaignInstruction,
@@ -127,7 +128,22 @@ async function loadSubmission(ledger: Chain, campaign: Address, index: number) {
 function ownerOnly(campaign: Campaign, wallet: Address) {
   if (campaign.owner !== wallet) throw new RequestError(403, "Connect the campaign owner wallet");
 }
-const needsRpc = () => rpcFor(env.SOLANA_RPC_URL || DEVNET_RPC);
+// The frontend only signs on solana:devnet, so a non-loopback RPC must report the devnet genesis hash.
+// Loopback is exempt for the local Surfpool checks; a deployed Worker cannot reach it.
+let devnetVerified: Promise<void> | null = null;
+async function needsRpc() {
+  const url = env.SOLANA_RPC_URL || DEVNET_RPC;
+  const rpc = rpcFor(url);
+  if (isLoopbackUrl(url)) return rpc;
+  devnetVerified ??= verifyDevnetRpc(rpc).catch(error => { devnetVerified = null; throw error; });
+  try { await devnetVerified; }
+  catch (error) {
+    if (!(error instanceof NetworkError)) throw error;
+    console.error("Solana RPC network mismatch", error.message);
+    throw new RequestError(503, "The API is not connected to Solana devnet");
+  }
+  return rpc;
+}
 const bytes = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const contentHash = (salt: string, body: string) => hashText(`labelvault-v1:${salt}:${body}`);
 
@@ -136,7 +152,7 @@ function normalizeCampaign(input: z.output<typeof importedCampaign>) {
   return { ...fields, prompts: parseDataset(source) };
 }
 
-async function quoteCampaign(rpc: ReturnType<typeof needsRpc>, ledger: Chain, input: z.output<typeof campaignPayload>) {
+async function quoteCampaign(rpc: Rpc, ledger: Chain, input: z.output<typeof campaignPayload>) {
   const [config, mint] = await Promise.all([
     ledger.config(), rpc.getAccountInfo(input.mint, { commitment: "finalized", encoding: "base64" }).send(),
   ]);
@@ -389,7 +405,7 @@ export async function GET(request: Request) {
     if (exportFormat !== null && !wallet) throw new RequestError(401, "Sign in with your wallet");
     const identity = { program: LABELVAULT_PROGRAM_ADDRESS, mint: env.LABELVAULT_MINT || null };
     if (!wallet) return response({ ...identity, wallet: null });
-    const rpc = needsRpc();
+    const rpc = await needsRpc();
     const ledger = chain(rpc);
     const selection = url.searchParams.get("campaign");
     if (exportFormat !== null) {
@@ -507,7 +523,7 @@ Expiration Time: ${new Date(expires).toISOString()}`;
       await db.delete(sessions).where(eq(sessions.digest, await hashText(sessionToken(request)!)));
       return response({}, 200, { "Set-Cookie": cookie(request, "", 0) });
     }
-    const rpc = needsRpc();
+    const rpc = await needsRpc();
     const ledger = chain(rpc);
     if (input.op === "previewCampaign") {
       const campaign = input.payload.dataset ? normalizeCampaign({ ...input.payload, dataset: input.payload.dataset }) : input.payload;

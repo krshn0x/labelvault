@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import vinext from "vinext";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
@@ -5,6 +6,7 @@ import { readExecutionProfile } from "./scripts/execution-profile.mjs";
 import { configureToolEnvironment } from "./scripts/tool-environment.mjs";
 import { sites } from "./scripts/vite/sites-vite-plugin";
 import { connectorPreview } from "./scripts/vite/connector-preview-plugin.mjs";
+import { cloudflareDeployConfig } from "./cli/deploy-config";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -14,11 +16,17 @@ const { d1, r2 } = hostingConfig;
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const managedLinux = readExecutionProfile() === "managed-linux";
+// LABELVAULT_DEPLOY=cloudflare selects the labelvault-devnet Worker, its real D1 database and
+// the public LABELVAULT_MINT var. SOLANA_RPC_URL is a Worker secret and is never read here.
+const cloudflareDeploy = cloudflareDeployConfig(process.env, fileURLToPath(new URL("./drizzle", import.meta.url)));
 
 const localBindingConfig = {
+  ...(cloudflareDeploy ? { name: cloudflareDeploy.name, vars: cloudflareDeploy.vars } : {}),
   main: "./worker/index.ts",
   compatibility_flags: ["nodejs_compat"],
-  d1_databases: d1
+  d1_databases: cloudflareDeploy
+    ? [cloudflareDeploy.d1]
+    : d1
     ? [
         {
           binding: d1,

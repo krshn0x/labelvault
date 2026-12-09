@@ -13,11 +13,14 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "check": "tsc --noEmit",
-    "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts",
+    "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts cli/network.test.ts cli/identity.test.ts cli/finish.test.ts cli/deploy-config.test.ts",
     "demo": "tsx cli/rehearse.ts",
     "generate:client": "node scripts/generate-client.mjs",
     "seed:devnet": "tsx cli/seed.ts",
-    "check:site": "tsx cli/check-site.ts"
+    "identities:devnet": "tsx cli/identities.ts",
+    "finish:devnet": "tsx cli/finish-devnet.ts",
+    "check:site": "tsx cli/check-site.ts",
+    "check:deploy": "tsx cli/check-deploy.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

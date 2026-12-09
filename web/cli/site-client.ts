@@ -8,6 +8,14 @@ export class SiteError extends Error {
   constructor(public code: number, message: string, public issues?: { line: number; message: string }[]) { super(message); }
 }
 
+/** Fails before any transaction if the deployed API is not pinned to this program and mint. */
+export async function assertSitePinned(site: string, rpc: Rpc, expected: { program: string; mint: string }) {
+  const advertised = await siteClient(site, rpc).identity();
+  assert.equal(advertised.program, expected.program, `${site} serves a different LabelVault program`);
+  assert.equal(advertised.mint, expected.mint,
+    `${site} advertises mint ${advertised.mint ?? "(unset)"}; set its LABELVAULT_MINT variable to ${expected.mint}`);
+}
+
 export function siteClient(url: string, rpc: Rpc) {
   const origin = new URL(url).origin;
   let cookie: string | null = null;
@@ -81,5 +89,9 @@ export function siteClient(url: string, rpc: Rpc) {
     }
     throw new Error(`Transaction did not finalize: ${signature}`);
   }
-  return { request, signIn, stage, publish, sign, exportLabels };
+  /** The anonymous identity the deployed API advertises: its program and the default campaign mint. */
+  async function identity() {
+    return request<{ program: string; mint: string | null; wallet: null }>();
+  }
+  return { request, signIn, stage, publish, sign, exportLabels, identity };
 }

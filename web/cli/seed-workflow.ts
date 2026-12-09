@@ -64,11 +64,12 @@ async function seed(f: Fixture, site?: string) {
     const accepted = (await c.submissions())[index];
     assert(accepted?.status === SubmissionStatus.Accepted);
     const settlesAfter = new Date(Number(accepted.windowEnd) * 1_000).toISOString();
-    const proof = { task: index + 1, submission: c.keys[index], submit, reviews, settlesAfter };
+    const proof = { task: index + 1, taskIndex: index, submission: c.keys[index], answer, submit, reviews, settlesAfter };
     submissions.push(proof);
     log(proof);
   }
-  return { campaign: c.campaign, escrow: c.escrow, funding, trainer: trainer.address, submissions };
+  return { campaign: c.campaign, campaignId: id.toString(), taskCount: prompts.length, escrow: c.escrow,
+    funding, trainer: trainer.address, submissions };
 }
 
 export const draftSeed = (f: Fixture, site: string) => seed(f, site);

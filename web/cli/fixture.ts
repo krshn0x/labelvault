@@ -16,6 +16,7 @@ import {
   hashText, reviewPda, reviewerPda, rpcFor, submissionPda, unhex, type Rpc,
 } from "../shared/chain";
 import * as ix from "../shared/generated";
+import { initializationWallets, isLoopbackUrl } from "../shared/network";
 
 export const REWARD = 1_000_000n;
 export const PRICE = 2_500_000n;
@@ -23,7 +24,7 @@ export const FEE = 250_000n;
 export const SHARE = 375_000n;
 export const PAYOUT = REWARD + SHARE * 2n;
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-export const isLocal = (url: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+export const isLocal = isLoopbackUrl;
 export const log = (value: object) => console.log(JSON.stringify(value, (_, v) => typeof v === "bigint" ? v.toString() : v));
 export async function loadSigner(path: string) {
   return createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(await readFile(path, "utf8"))));
@@ -103,21 +104,27 @@ export async function send(rpc: Rpc, payer: KeyPairSigner, name: string, instruc
 
 export async function fixture(url: string, admin: KeyPairSigner, settings: {
   reviewers?: KeyPairSigner[]; owner?: KeyPairSigner; trainer?: KeyPairSigner; mint?: KeyPairSigner;
+  treasuryWallet?: string; buybackWallet?: string; caller?: KeyPairSigner;
+  onTransaction?: (label: string, signature: string) => Promise<void>;
 } = {}) {
   const rpc = rpcFor(url);
   const ledger = chain(rpc, "confirmed");
-  const [generatedOwner, generatedTrainer, treasury, buyback, caller, r1, r2, r3, generatedMint] =
+  const [generatedOwner, generatedTrainer, treasury, buyback, generatedCaller, r1, r2, r3, generatedMint] =
     await Promise.all(Array.from({ length: 9 }, () => generateKeyPairSigner()));
   const owner = settings.owner ?? generatedOwner;
   const trainer = settings.trainer ?? generatedTrainer;
+  const caller = settings.caller ?? generatedCaller;
   const reviewers = settings.reviewers ?? [r1, r2, r3];
   const mintSigner = settings.mint ?? generatedMint;
   const mint = mintSigner.address;
   const config = await configPda();
-  const base = { admin, config, trainerBps: 4_000, reviewerBps: 3_000, treasuryBps: 1_500, buybackBps: 1_500,
-    approvalWindowSecs: APPROVAL_WINDOW, treasuryWallet: treasury.address, buybackWallet: buyback.address };
-  const transact = (payer: KeyPairSigner, label: string, instructions: Instruction[], options?: Parameters<typeof send>[4]) =>
-    send(rpc, payer, label, instructions, options);
+  const shares = { admin, config, trainerBps: 4_000, reviewerBps: 3_000, treasuryBps: 1_500, buybackBps: 1_500,
+    approvalWindowSecs: APPROVAL_WINDOW };
+  const transact = async (payer: KeyPairSigner, label: string, instructions: Instruction[], options?: Parameters<typeof send>[4]) => {
+    const signature = await send(rpc, payer, label, instructions, options);
+    if (signature) await settings.onTransaction?.(label, signature);
+    return signature;
+  };
   const tokenAddress = (wallet: KeyPairSigner) => ata(wallet.address, mint);
   const balance = async (key: Address) => {
     const account = await fetchMaybeToken(rpc, key, { commitment: "confirmed" });
@@ -126,6 +133,9 @@ export async function fixture(url: string, admin: KeyPairSigner, settings: {
 
   async function prepare(testInvalidConfig = false) {
     const previous = await ledger.config();
+    // Throws before any transaction when a non-loopback config would get unconfirmed wallets.
+    const wallets = previous ? null : initializationWallets(url, settings.treasuryWallet, settings.buybackWallet);
+    const base = { ...shares, treasuryWallet: wallets?.treasury ?? treasury.address, buybackWallet: wallets?.buyback ?? buyback.address };
     if (!previous) {
       if (testInvalidConfig) {
         const badSettings = [
@@ -144,6 +154,8 @@ export async function fixture(url: string, admin: KeyPairSigner, settings: {
       await transact(admin, "Initialize immutable 72-hour configuration", [ix.getInitializeConfigInstruction(base)]);
     } else {
       assert.equal(previous.admin, admin.address, "Existing configuration must belong to this payer");
+      if (settings.treasuryWallet) assert.equal(previous.treasuryWallet, settings.treasuryWallet, "Existing treasury differs from LABELVAULT_TREASURY");
+      if (settings.buybackWallet) assert.equal(previous.buybackWallet, settings.buybackWallet, "Existing buyback differs from LABELVAULT_BUYBACK");
     }
     const actual = await ledger.config();
     assert(actual);
@@ -152,8 +164,8 @@ export async function fixture(url: string, admin: KeyPairSigner, settings: {
     }
     if (!previous) {
       assert.equal(actual.admin, admin.address);
-      assert.equal(actual.treasuryWallet, treasury.address);
-      assert.equal(actual.buybackWallet, buyback.address);
+      assert.equal(actual.treasuryWallet, base.treasuryWallet);
+      assert.equal(actual.buybackWallet, base.buybackWallet);
     }
     const funded = [...new Set([owner, trainer, caller, ...reviewers])].filter(w => w.address !== admin.address);
     if (funded.length) await transact(admin, "Fund synthetic wallets with dev/test SOL", funded.map(w =>

@@ -103,7 +103,7 @@ export async function send(rpc: Rpc, payer: KeyPairSigner, name: string, instruc
 }
 
 export async function fixture(url: string, admin: KeyPairSigner, settings: {
-  reviewers?: KeyPairSigner[]; owner?: KeyPairSigner; trainer?: KeyPairSigner; mint?: KeyPairSigner;
+  localRehearsal?: boolean; reviewers?: KeyPairSigner[]; owner?: KeyPairSigner; trainer?: KeyPairSigner; mint?: KeyPairSigner;
   treasuryWallet?: string; buybackWallet?: string; caller?: KeyPairSigner;
   onTransaction?: (label: string, signature: string) => Promise<void>;
 } = {}) {
@@ -134,7 +134,7 @@ export async function fixture(url: string, admin: KeyPairSigner, settings: {
   async function prepare(testInvalidConfig = false) {
     const previous = await ledger.config();
     // Throws before any transaction when a non-loopback config would get unconfirmed wallets.
-    const wallets = previous ? null : initializationWallets(url, settings.treasuryWallet, settings.buybackWallet);
+    const wallets = previous ? null : initializationWallets(url, settings.treasuryWallet, settings.buybackWallet, settings.localRehearsal);
     const base = { ...shares, treasuryWallet: wallets?.treasury ?? treasury.address, buybackWallet: wallets?.buyback ?? buyback.address };
     if (!previous) {
       if (testInvalidConfig) {
@@ -168,8 +168,14 @@ export async function fixture(url: string, admin: KeyPairSigner, settings: {
       assert.equal(actual.buybackWallet, base.buybackWallet);
     }
     const funded = [...new Set([owner, trainer, caller, ...reviewers])].filter(w => w.address !== admin.address);
-    if (funded.length) await transact(admin, "Fund synthetic wallets with dev/test SOL", funded.map(w =>
-      getTransferSolInstruction({ source: admin, destination: w.address, amount: lamports(25_000_000n) })));
+    const transfers: Instruction[] = [];
+    for (const wallet of funded) {
+      const { value } = await rpc.getBalance(wallet.address, { commitment: "confirmed" }).send();
+      if (value < 25_000_000n) transfers.push(getTransferSolInstruction({
+        source: admin, destination: wallet.address, amount: lamports(25_000_000n - value),
+      }));
+    }
+    if (transfers.length) await transact(admin, "Fund synthetic wallets with dev/test SOL", transfers);
     const approve = async (actor: KeyPairSigner, reviewer: KeyPairSigner) =>
       ix.getApproveReviewerInstruction({ admin: actor, config, reviewer: reviewer.address, reviewerProfile: await reviewerPda(reviewer.address) });
     if (testInvalidConfig) {

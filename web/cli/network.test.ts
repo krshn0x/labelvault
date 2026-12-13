@@ -44,7 +44,8 @@ test("devnet initialization requires both treasury and buyback from configuratio
 });
 
 test("only a loopback validator may fall back to throwaway wallets", () => {
-  assert.equal(initializationWallets("http://127.0.0.1:18899"), null);
+  assert.throws(() => initializationWallets("http://127.0.0.1:18899"), NetworkError);
+  assert.equal(initializationWallets("http://127.0.0.1:18899", undefined, undefined, true), null);
   assert.throws(() => initializationWallets("http://127.0.0.1:18899", TREASURY), NetworkError);
   assert.deepEqual(initializationWallets("http://localhost:18899", TREASURY, BUYBACK), { treasury: TREASURY, buyback: BUYBACK });
 });

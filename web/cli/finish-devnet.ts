@@ -8,10 +8,10 @@ import { join } from "node:path";
 import type { Instruction, KeyPairSigner } from "@solana/kit";
 import { fixture, loadSigner, log } from "./fixture";
 import { loadIdentities } from "./identity";
-import { assertSameIdentities, demoStatePath, readState, recorder, writeState } from "./demo-state";
+import { assertSameIdentities, demoStatePath, lockDemoState, readState, recorder, writeState } from "./demo-state";
 import { expectedEscrow, planFinish, verifyExport, type CampaignView, type ChainSubmission, type ExportRow } from "./finish-plan";
 import { assertSitePinned, siteClient } from "./site-client";
-import { DEVNET_RPC, ata, hex, rpcFor } from "../shared/chain";
+import { DEVNET_RPC, ata, ensureAta, hex, rpcFor } from "../shared/chain";
 import { verifyDevnetRpc } from "../shared/network";
 import { CampaignStatus, LABELVAULT_PROGRAM_ADDRESS } from "../shared/generated";
 
@@ -19,6 +19,7 @@ const rpcUrl = process.env.LABELVAULT_DEVNET_RPC ?? DEVNET_RPC;
 const rpc = rpcFor(rpcUrl);
 await verifyDevnetRpc(rpc);
 const statePath = demoStatePath();
+await lockDemoState(statePath);
 const state = await readState(statePath);
 if (!state?.campaign) throw new Error(`${statePath} has no session-1 campaign; run npm run seed:devnet first`);
 const demo = state.campaign;
@@ -30,6 +31,7 @@ const reviewers = ids.reviewers;
 assertSameIdentities(state, { admin: payer.address, mint: ids.mint.address, trainer: ids.trainer.address,
   reviewers: reviewers.map(r => r.address) });
 const site = process.env.LABELVAULT_SITE ?? state.site;
+assert.equal(site, state.site, "Resume with the site recorded in the demo state");
 if (site) await assertSitePinned(site, rpc, { program: LABELVAULT_PROGRAM_ADDRESS, mint: state.mint });
 
 const record = recorder(statePath, state, 2);
@@ -51,7 +53,7 @@ type Api = ReturnType<typeof siteClient>;
 /** Hosted runs go through the API's transaction builder; CLI-only runs build instructions locally. */
 async function act(label: string, signer: KeyPairSigner, api: Api | undefined, action: object, build: () => Promise<Instruction[]>) {
   if (!api) return f.transact(signer, label, await build());
-  const signature = await api.sign(signer, action);
+  const signature = await api.sign(signer, action, await build());
   await record(label, signature);
   log({ transaction: label, signature });
   return signature;
@@ -96,11 +98,12 @@ if (apis) {
 }
 
 let closed = !current.campaign.open;
+if (exported?.problems.length) throw new Error(`Export verification failed: ${exported.problems.join(", ")}`);
 if (plan.cleanupReady) {
   if (!closed) await act("Close campaign and release unsubmitted tasks", payer, apis?.owner, { kind: "close", ...target }, async () => [c.close()]);
   closed = true;
   if ((await c.data()).released > 0n) {
-    await act("Withdraw released funds", payer, apis?.owner, { kind: "withdraw", ...target }, async () => [c.withdraw()]);
+    await act("Withdraw released funds", payer, apis?.owner, { kind: "withdraw", ...target }, async () => [await ensureAta(payer, payer.address, f.mint), c.withdraw()]);
   }
   current = await view();
 }

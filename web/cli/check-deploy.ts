@@ -56,11 +56,11 @@ if (site) {
     record("wallet sign-in and D1 (migrations applied)", true);
     try {
       const state = await visitor.request<{ config: unknown }>();
-      record("SOLANA_RPC_URL secret reaches Solana devnet", true);
+      record("Authenticated Worker RPC read succeeds", true);
       record("protocol config", true, state.config ? "initialized" : "not initialized yet");
     } catch (error) {
       const status = error instanceof SiteError ? error.code : 0;
-      record("SOLANA_RPC_URL secret reaches Solana devnet", false, status === 503
+      record("Authenticated Worker RPC read succeeds", false, status === 503
         ? "API returned 503: the secret is missing, blocked, unreachable or not devnet; see `wrangler tail`"
         : `API returned ${status || "an error"}`);
     }

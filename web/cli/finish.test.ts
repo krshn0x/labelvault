@@ -125,3 +125,19 @@ test("session 2 refuses identities that differ from session 1", () => {
   assert.throws(() => assertSameIdentities(state(), { ...same, reviewers: ["R1", "R3", "R2"] }), /reviewers/);
   assert.throws(() => assertSameIdentities(state(), { ...same, admin: "Else", trainer: "Else" }), /admin keypair, trainer/);
 });
+
+test("the hosted signer accepts only the local payer and exact instruction list", async () => {
+  const { blockhash, generateKeyPairSigner, getBase64EncodedWireTransaction, lamports } = await import("@solana/kit");
+  const { getTransferSolInstruction } = await import("@solana-program/system");
+  const { campaignTransaction } = await import("../shared/chain");
+  const { verifiedTransaction } = await import("./site-client");
+  const payer = await generateKeyPairSigner();
+  const recipient = await generateKeyPairSigner();
+  const transfer = (amount: bigint) => getTransferSolInstruction({ source: payer, destination: recipient.address, amount: lamports(amount) });
+  const lifetime = { blockhash: blockhash("11111111111111111111111111111111"), lastValidBlockHeight: 1n };
+  const wire = getBase64EncodedWireTransaction(campaignTransaction(payer.address, [transfer(1n)], 0, lifetime));
+  assert.doesNotThrow(() => verifiedTransaction(wire, payer.address, [transfer(1n)]));
+  assert.throws(() => verifiedTransaction(wire, recipient.address, [transfer(1n)]));
+  assert.throws(() => verifiedTransaction(wire, payer.address, [transfer(2n)]));
+  assert.throws(() => verifiedTransaction(wire, payer.address, [transfer(1n), transfer(1n)]));
+});

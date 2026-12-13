@@ -1,0 +1,51 @@
+# Testing LabelVault
+
+## Requirements
+
+- Node.js 22.13 or newer and npm
+- Rust with the Solana SBF build tools
+- Surfpool for the local ledger and integration checks
+
+## Build the program and start an offline validator
+
+From the repository root, run:
+
+```sh
+NO_DNA=1 cargo build-sbf -- --locked
+NO_DNA=1 surfpool start --offline --no-deploy --airdrop-amount 0 --ci --port 18899 --ws-port 18900
+```
+
+Keep the validator running. From `web/` in a second terminal, run:
+
+```sh
+npm ci
+npm run check
+npm run test:backend
+npm run demo
+```
+
+The backend tests cover dataset import, funding arithmetic, review queues, network and identity checks, deployment configuration, and settlement planning. The rehearsal covers all ten program instructions, the approval deadline, and randomized escrow accounting. It loads the compiled program and creates a temporary local payer. Set `LABELVAULT_FUZZ_SEED` to replay a particular sequence. To use a funded test payer on an existing loopback validator, set `LABELVAULT_KEYPAIR` to its keypair file and `LABELVAULT_RPC` to that validator's URL.
+
+## Test the Worker end to end
+
+Start with a fresh offline validator using the same command above. The program rehearsal and Worker test each initialize their own protocol config. From `web/`, build and serve the Worker with a fresh D1 database:
+
+```sh
+npm run build
+labelvault_d1_dir=$(mktemp -d)
+for migration in drizzle/0000_sour_eternals.sql drizzle/0001_special_ulik.sql; do
+  node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js \
+    d1 execute DB --local --config dist/server/wrangler.json \
+    --persist-to "$labelvault_d1_dir" --file "$migration" || break
+done
+
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js \
+  dev --local --config dist/server/wrangler.json --persist-to "$labelvault_d1_dir" \
+  --ip 127.0.0.1 --port 18777 --inspector-port 0 --var SOLANA_RPC_URL:http://127.0.0.1:18899
+```
+
+Run `npm run check:site` from `web/` in another terminal. The check covers wallet authentication, CSV and JSONL import, retrying an interrupted funding flow, tiebreaks, owner rejection, settlement, reviewer claims, withdrawal, and JSONL export. It writes a summary to `.demo/local-site.json` at the repository root. `LABELVAULT_SITE` and `LABELVAULT_RPC` override the two loopback URLs. `LABELVAULT_DEMO_STATE` overrides the summary path.
+
+## Run the hosted devnet demo
+
+Follow the [Cloudflare runbook](../web/DEPLOY-CLOUDFLARE.md) for the D1 binding, RPC secret, live deployment check, and confirmed protocol settings. Run `npm run seed:devnet` from `web/` with the approved payer, identity directory, and site URL. After the recorded acceptance deadline, run `npm run finish:devnet` with the same settings and state file. The scripts record transaction signatures, payouts, escrow balances, and the settled-label export.

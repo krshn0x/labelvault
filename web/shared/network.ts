@@ -24,13 +24,13 @@ export async function verifyDevnetRpc(rpc: { getGenesisHash(): { send(): Promise
 
 /**
  * Treasury and buyback wallets are permanent once the config is initialized.
- * Off loopback, both must come from explicit configuration. Returns null only on a
- * loopback validator with neither supplied, where the caller may use throwaway wallets.
+ * Devnet initialization requires explicit destinations even through a localhost proxy.
+ * Only an explicit local rehearsal may generate its own destinations.
  */
-export function initializationWallets(rpcUrl: string, treasury?: string, buyback?: string):
+export function initializationWallets(rpcUrl: string, treasury?: string, buyback?: string, localRehearsal = false):
   { treasury: Address; buyback: Address } | null {
   if (!treasury && !buyback) {
-    if (isLoopbackUrl(rpcUrl)) return null;
+    if (localRehearsal && isLoopbackUrl(rpcUrl)) return null;
     throw new NetworkError("Refusing to initialize the config: set LABELVAULT_TREASURY and LABELVAULT_BUYBACK to confirmed wallet addresses");
   }
   if (!treasury || !buyback) {

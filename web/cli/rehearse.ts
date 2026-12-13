@@ -8,7 +8,7 @@ import { FEE, PAYOUT, PRICE, REWARD, SHARE, fixture, localTestPayer, log } from 
 
 const url = process.env.LABELVAULT_RPC ?? "http://127.0.0.1:18899";
 const payer = await localTestPayer(url);
-const f = await fixture(url, payer);
+const f = await fixture(url, payer, { localRehearsal: true });
 const { owner, trainer, caller, admin, reviewers: [r1, r2, r3], transact: tx } = f;
 const config = await f.prepare(true);
 const id = BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 900));

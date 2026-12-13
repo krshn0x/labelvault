@@ -1,65 +1,58 @@
 "use client";
 
+import Image from "next/image";
 import { getWallets } from "@wallet-standard/app";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleHelp,
-  Clock3, FileText, Fingerprint, Layers3, LockKeyhole, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
+  Clock3, FileText, Fingerprint, Layers3, RefreshCw, ShieldCheck, Wallet, X, Database, ClipboardCheck, Settings2, Download, LockKeyhole, PanelTop } from "lucide-react";
 import { CampaignStatus, SubmissionStatus } from "@/shared/generated/types";
-import type { DatasetIssue } from "@/shared/dataset";
+import { Landing } from "@/components/labelvault/landing";
+import { CampaignForm } from "@/components/labelvault/campaign-form";
+import { ApiError, errorMessage, formatRemainingWindow, formatUnits as units, shortAddress as short,
+  SOLANA_CHAIN as chain, explorerUrl as explorer, vaultRequest as request,
+  type Account, type Provider, type VaultState as State, type WalletConnection, type WorkspaceSeat } from "@/components/labelvault/types";
 
-type Provider = ReturnType<ReturnType<typeof getWallets>["get"]>[number];
-type Account = Provider["accounts"][number];
-type WalletConnection = { provider: Provider; account: Account };
-type Draft = { id: string; kind: string; campaign: string; taskIndex: number | null };
-type CampaignTile = { address: string; title: string; owner: string };
-type Task = {
-  key: string; status: SubmissionStatus; windowEnd: string; trainer: string; fingerprint: string;
-  visible: { text: string; level: "full" | "preview" } | null; canReview: boolean; canClaim: boolean;
-  claimed: boolean; notes: { body: string; approve: boolean; rating: number }[]; reason: string | null;
-};
-type Detail = CampaignTile & {
-  status: CampaignStatus; mint: string; taskCount: number; submittedCount: number; reward: string;
-  price: string; reviewFee: string; treasuryShare: string; buybackShare: string; released: string; vault: string | null;
-  prompts: string[]; statuses: { key: string; status: SubmissionStatus | null; self: boolean }[];
-  progress: { unsubmitted: number; awaitingReview: number; accepted: number; rejectedByReviewers: number;
-    rejectedByOrganization: number; settled: number };
-  task: Task | null; nextReview: number | null;
-};
-type Config = {
-  admin: string; treasuryWallet: string; buybackWallet: string; approvalWindowSecs: string;
-  trainerBps: number; reviewerBps: number; treasuryBps: number; buybackBps: number;
-};
-type State = {
-  program: string; mint: string | null; wallet: string | null; admin?: boolean; reviewer?: boolean;
-  campaigns?: CampaignTile[]; detail?: Detail | null; drafts?: Draft[]; config?: Config | null;
-  pendingRequests?: { wallet: string }[];
-};
-
-const explorer = (path: string) => `https://explorer.solana.com/${path}?cluster=devnet`;
-const short = (text: string) => `${text.slice(0, 5)}…${text.slice(-5)}`;
-const units = (value: string | bigint | null) => value === null ? "—" : BigInt(value).toLocaleString("en");
 const states = ["Awaiting review", "Accepted", "Reviewer rejection", "Owner rejection", "Settled"];
-const chain = "solana:devnet";
+const views = [
+  { seat: "Campaigns", slug: "work", label: "Find work", icon: Layers3 },
+  { seat: "My campaigns", slug: "campaigns", label: "My campaigns", icon: Database },
+  { seat: "Review desk", slug: "reviews", label: "Review desk", icon: ClipboardCheck },
+  { seat: "Administration", slug: "admin", label: "Administration", icon: Settings2 },
+] as const;
+type Location = { mode: WorkspaceSeat | null; selection: string | null; task: number | null; create: boolean };
+const landing: Location = { mode: null, selection: null, task: null, create: false };
 const b64 = (data: Uint8Array) => btoa(String.fromCharCode(...data));
 const unb64 = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 const encode = new TextEncoder();
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Something went wrong";
-class ApiError extends Error {
-  constructor(public status: number, message: string, public issues?: DatasetIssue[]) { super(message); }
-}
-async function request<T>(body?: Record<string, unknown>, query = ""): Promise<T> {
-  const result = await fetch(`/api/vault${query}`, body ? {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    cache: "no-store",
-  } : { cache: "no-store" });
-  const json = await result.json() as { error?: string; issues?: DatasetIssue[] };
-  if (!result.ok) throw new ApiError(result.status, json.error ?? "Request failed", json.issues);
-  return json as T;
+type Notice = { message: string; signature?: string; error?: boolean; draft?: string };
+
+function readLocation(): Location {
+  const query = new URLSearchParams(window.location.search);
+  const selection = query.get("campaign");
+  const task = query.get("task");
+  const mode = views.find(view => view.slug === query.get("view"))?.seat ?? (selection ? "Campaigns" : null);
+  return { mode, selection, task: selection && task && /^\d{1,3}$/.test(task) ? Number(task) : null,
+    create: mode === "My campaigns" && query.get("new") === "1" };
 }
 
-function Status({ status }: { status: SubmissionStatus | null }) {
-  return <span className={`status status-${status ?? "open"}`}><i />{status === null ? "Open task" : states[status]}</span>;
+function locationUrl({ mode, selection, task, create }: Location) {
+  if (!mode) return "/";
+  const params = new URLSearchParams({ view: views.find(view => view.seat === mode)!.slug });
+  if (selection) params.set("campaign", selection);
+  if (selection && task !== null) params.set("task", String(task));
+  if (create) params.set("new", "1");
+  return `/?${params}`;
+}
+
+function loadReceipts(wallet: string): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(`labelvault:receipts:${wallet}`) ?? "{}"); }
+  catch { return {}; }
+}
+
+function Status({ status, closed = false }: { status: SubmissionStatus | null; closed?: boolean }) {
+  return <span className={`status status-${status ?? (closed ? "closed" : "open")}`}><i />
+    {status === null ? closed ? "Unsubmitted" : "Open task" : states[status]}</span>;
 }
 
 function Address({ value, label }: { value: string; label?: string }) {
@@ -71,114 +64,91 @@ function value(event: FormEvent<HTMLFormElement>, name: string) {
   return String(new FormData(event.currentTarget).get(name) ?? "");
 }
 
-type FundingQuote = { taskCount: number; pricePerTask: string; totalDeposit: string; reviewFee: string;
-  treasuryShare: string; buybackShare: string };
-
-function CampaignForm({ mint, config, busy, onSubmit }: {
-  mint: string | null; config: Config | null | undefined; busy: boolean; onSubmit: (payload: Record<string, unknown>) => void;
-}) {
-  const [reward, setReward] = useState("1000000");
-  const [prompts, setPrompts] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<{ payload: Record<string, unknown>; quote: FundingQuote } | null>(null);
-  const [quoting, setQuoting] = useState(false);
-  const [importError, setImportError] = useState<{ message: string; issues?: DatasetIssue[] } | null>(null);
-  const split = prompts.split("\n").map(line => line.trim()).filter(Boolean);
-  const price = config && /^\d{1,20}$/.test(reward) ?
-    (BigInt(reward) * 10_000n + BigInt(config.trainerBps) - 1n) / BigInt(config.trainerBps) : null;
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (preview) { onSubmit(preview.payload); return; }
-    const random = crypto.getRandomValues(new Uint32Array(2));
-    const campaignId = ((BigInt(random[0]) << 32n) + BigInt(random[1])).toString();
-    const campaign = { kind: "campaign", campaignId, title: value(event, "title"), mint: value(event, "mint"), reward };
-    if (!file) { onSubmit({ ...campaign, prompts: split }); return; }
-    setQuoting(true);
-    setImportError(null);
-    try {
-      const extension = file.name.split(".").pop()?.toLowerCase();
-      if (extension !== "csv" && extension !== "jsonl") throw new Error("Choose a CSV or JSONL file");
-      if (file.size > 450_000) throw new Error("The dataset file is too large");
-      const payload = { ...campaign, dataset: { format: extension, text: await file.text() } };
-      const quote = await request<FundingQuote>({ op: "previewCampaign", payload });
-      setPreview({ payload, quote });
-    } catch (error) {
-      setImportError({ message: errorMessage(error), issues: error instanceof ApiError ? error.issues : undefined });
-    } finally {
-      setQuoting(false);
-    }
-  }
-  const editingDisabled = busy || quoting;
-  return <form onSubmit={event => void submit(event)} onChange={() => { setPreview(null); setImportError(null); }} className="form stack">
-    <label>Campaign name<input name="title" disabled={editingDisabled} required maxLength={90} placeholder="Product sentiment labelling" /></label>
-    <label>Classic SPL mint<input name="mint" disabled={editingDisabled} required defaultValue={mint ?? ""} placeholder="Token mint address" /></label>
-    <label>Trainer reward per task · base units<input disabled={editingDisabled} required inputMode="numeric" pattern="[0-9]{1,20}" value={reward} onChange={e => setReward(e.target.value)} /></label>
-    <label>Import a dataset · CSV or JSONL<input type="file" accept=".csv,.jsonl" disabled={editingDisabled}
-      onChange={event => setFile(event.target.files?.[0] ?? null)} /></label>
-    {file ? <p className="muted">Use a <code>prompt</code> column in CSV or a <code>prompt</code> field on each JSONL line.</p> :
-      <label>Task prompts · one per line<textarea disabled={editingDisabled} required rows={5} value={prompts}
-        onChange={e => setPrompts(e.target.value)} placeholder="Classify the sentiment in this product review…" /></label>}
-    {importError && <div role="alert"><p>{importError.message}</p>{!!importError.issues?.length &&
-      <ul>{importError.issues.map(issue => <li key={`${issue.line}-${issue.message}`}>Line {issue.line} · {issue.message}</li>)}</ul>}</div>}
-    {preview && <div className="calculation" aria-live="polite">
-      <div><span>Price per task</span><strong>{units(preview.quote.pricePerTask)}</strong></div>
-      <div><span>Review fee</span><strong>{units(preview.quote.reviewFee)}</strong></div>
-      <div><span>Treasury / buyback</span><strong>{units(preview.quote.treasuryShare)} / {units(preview.quote.buybackShare)}</strong></div>
-      <div><span>Deposit · {preview.quote.taskCount} tasks · base units</span><strong>{units(preview.quote.totalDeposit)}</strong></div>
-    </div>}
-    {!file && price !== null && config && <div className="calculation">
-      <div><span>Price per task</span><strong>{units(price)}</strong></div>
-      <div><span>Review fee</span><strong>{units(price * BigInt(config.reviewerBps) / 30_000n)}</strong></div>
-      <div><span>Treasury / buyback</span><strong>{units(price * BigInt(config.treasuryBps) / 10_000n)} / {units(price * BigInt(config.buybackBps) / 10_000n)}</strong></div>
-      <div><span>Deposit · {split.length} tasks</span><strong>{units(BigInt(split.length) * price)}</strong></div>
-    </div>}
-    <button className="button primary" disabled={editingDisabled || !config || price === null || price === 0n ||
-      (!file && (split.length === 0 || split.length > 200))}>
-      {quoting ? "Checking dataset…" : file && !preview ? "Preview funding" : "Fund campaign"} <ArrowRight size={16} />
-    </button>
-  </form>;
-}
-
 export default function Home() {
   const [providers, setProviders] = useState<readonly Provider[]>([]);
   const [connected, setConnected] = useState<WalletConnection | null>(null);
   const [picker, setPicker] = useState(false);
   const [state, setState] = useState<State | null>(null);
-  const [mode, setMode] = useState("Campaigns");
-  const [selection, setSelection] = useState<string | null>(null);
-  const [task, setTask] = useState<number | null>(null);
-  const [create, setCreate] = useState(false);
+  const [location, setLocation] = useState<Location>(landing);
+  const locationRef = useRef(location);
+  const { mode, selection, task, create } = location;
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ message: string; signature?: string; error?: boolean } | null>(null);
+  const actionLock = useRef(false);
+  const [loading, setLoading] = useState(false);
+  const readVersion = useRef(0);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [now, setNow] = useState(0);
-  async function refresh(campaign = selection, index = task) {
+  const [receipts, setReceipts] = useState<Record<string, string>>({});
+  const [funding, setFunding] = useState(false);
+  const [closeOpen, setCloseOpen] = useState(false);
+  const sessionWallet = state?.wallet;
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  async function refresh(campaign = locationRef.current.selection, index = locationRef.current.task) {
+    const version = ++readVersion.current;
     const params = new URLSearchParams();
     if (campaign) params.set("campaign", campaign);
     if (campaign && index !== null) params.set("task", String(index));
+    setLoading(true);
     try {
       const data = await request<State>(undefined, `?${params}`);
-      setState(data);
+      if (version === readVersion.current) setState(data);
       return data;
-    } catch (error) {
-      setState(previous => previous ? { program: previous.program, mint: previous.mint, wallet: null } : null);
-      throw error;
+    } finally {
+      if (version === readVersion.current) setLoading(false);
     }
   }
+
+  function navigate(next: Location) {
+    if (locationUrl(next) !== locationUrl(locationRef.current) || window.location.hash) window.history.pushState(null, "", locationUrl(next));
+    if (!next.mode || !locationRef.current.mode) window.scrollTo(0, 0);
+    locationRef.current = next;
+    setLocation(next);
+    setCloseOpen(false);
+    setNotice(null);
+    void refresh(next.selection, next.task).catch(error => setNotice({ message: errorMessage(error), error: true }));
+  }
+
   useEffect(() => {
     const registry = getWallets();
     const update = () => setProviders(registry.get().filter(provider =>
       provider.features["standard:connect"] && provider.features["solana:signMessage"] &&
       provider.features["solana:signAndSendTransaction"]));
+    const restoreLocation = (event?: PopStateEvent) => {
+      const current = readLocation();
+      if (event && !current.mode && !locationRef.current.mode) return;
+      locationRef.current = current;
+      setLocation(current);
+      setCloseOpen(false);
+      void refresh(current.selection, current.task).catch(error => setNotice({ message: errorMessage(error), error: true }));
+    };
     update();
+    restoreLocation();
     const removeRegister = registry.on("register", update);
     const removeUnregister = registry.on("unregister", update);
-    void refresh(null, null).catch(error => setNotice({ message: errorMessage(error), error: true }));
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
-    return () => { removeRegister(); removeUnregister(); window.clearInterval(timer); };
-    // The initial request has no campaign or task selection.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    window.addEventListener("popstate", restoreLocation);
+    const updateTime = () => setNow(Date.now());
+    const initializeTime = window.setTimeout(updateTime, 0);
+    const timer = window.setInterval(updateTime, 15_000);
+    return () => {
+      removeRegister();
+      removeUnregister();
+      window.removeEventListener("popstate", restoreLocation);
+      window.clearTimeout(initializeTime);
+      window.clearInterval(timer);
+    };
   }, []);
+
+  useEffect(() => {
+    if (picker && !dialog.current?.open) dialog.current?.showModal();
+    if (!picker && dialog.current?.open) dialog.current.close();
+  }, [picker]);
+
+  useEffect(() => {
+    const load = window.setTimeout(() => setReceipts(sessionWallet ? loadReceipts(sessionWallet) : {}), 0);
+    return () => window.clearTimeout(load);
+  }, [sessionWallet]);
+
   useEffect(() => {
     if (!connected) return;
     const events = connected.provider.features["standard:events"] as {
@@ -186,6 +156,8 @@ export default function Home() {
     } | undefined;
     return events?.on?.("change", ({ accounts }) => {
       if (accounts && !accounts.some(account => account.address === connected.account.address)) {
+        readVersion.current++;
+        setLoading(false);
         setConnected(null);
         setState(previous => previous ? { program: previous.program, mint: previous.mint, wallet: null } : null);
         void request({ op: "signOut" }).catch(() => {});
@@ -194,11 +166,13 @@ export default function Home() {
   }, [connected]);
 
   async function run(fn: () => Promise<void>) {
+    if (actionLock.current) return;
+    actionLock.current = true;
     setBusy(true);
     setNotice(null);
     try { await fn(); }
     catch (error) { setNotice({ message: errorMessage(error), error: true }); }
-    finally { setBusy(false); }
+    finally { actionLock.current = false; setBusy(false); }
   }
   async function connect(provider: Provider) {
     await run(async () => {
@@ -214,9 +188,8 @@ export default function Home() {
       await request({ op: "signIn", id, signature: b64(signed.signature) });
       setConnected({ provider, account });
       setPicker(false);
-      await refresh(null, null);
-      setSelection(null);
-      setTask(null);
+      if (locationRef.current.mode) await refresh();
+      else navigate({ ...landing, mode: "Campaigns" });
     });
   }
 
@@ -244,14 +217,62 @@ export default function Home() {
     const version = sending.supportedTransactionVersions.includes(1) ? 1 : 0;
     if (!sending.supportedTransactionVersions.includes(version)) throw new Error("Use a wallet that supports Solana v0 or v1 transactions.");
     const { transaction } = await request<{ transaction: string }>({ op: "build", action, version });
+    setNotice({ message: "Approve the transaction in your wallet." });
     const [tx] = await sending.signAndSendTransaction({ account: connected.account, chain, transaction: unb64(transaction),
       options: { preflightCommitment: "confirmed" } });
     const { getBase58Decoder } = await import("@solana/kit");
     const signature = getBase58Decoder().decode(tx.signature);
     setNotice({ message: draft ? "Sent. Waiting for on-chain finality…" : "Transaction submitted. Refresh after finality.", signature });
-    const finalized = draft ? await confirmDraft(draft, 9) : false;
-    if (draft) setNotice({ message: finalized ? "Content confirmed and published." : "The draft is saved. Retry confirmation after finality.", signature });
-    await refresh();
+    if (draft) saveReceipt(draft, signature);
+    try {
+      let status = "pending";
+      for (let attempt = 0; attempt < 9 && status === "pending"; attempt++) {
+        if (attempt) await sleep(2_500);
+        status = (await request<{ status: string }>({ op: "transactionStatus", signature })).status;
+      }
+      if (status === "failed") {
+        if (draft) saveReceipt(draft, null);
+        setNotice({ message: "The transaction failed on-chain. Check the receipt before trying again.", signature, error: true });
+        return;
+      }
+      if (status !== "finalized") {
+        setNotice({ message: "Transaction submitted. Finality is pending.", signature, draft });
+        return;
+      }
+      if (draft) {
+        const published = await confirmDraft(draft, 3);
+        setNotice({ message: published ? "Transaction finalized and content published." : "Finalized. Publication is pending.",
+          signature, draft: published ? undefined : draft });
+      } else setNotice({ message: "Transaction finalized.", signature });
+      await refresh();
+    } catch (error) {
+      setNotice({ message: `Transaction submitted. ${errorMessage(error)}`, signature, draft, error: true });
+    }
+  }
+
+  function saveReceipt(draft: string, signature: string | null) {
+    if (!sessionWallet) return;
+    const next = { ...loadReceipts(sessionWallet), ...receipts };
+    if (signature === null) delete next[draft];
+    else next[draft] = signature;
+    setReceipts(next);
+    try { localStorage.setItem(`labelvault:receipts:${sessionWallet}`, JSON.stringify(next)); }
+    catch { /* The receipt remains available for this session. */ }
+  }
+
+  function retryPublication(draft: string, signature?: string) {
+    void run(async () => {
+      const status = signature && await request<{ status: string }>({ op: "transactionStatus", signature });
+      if (status && status.status === "failed") {
+        saveReceipt(draft, null);
+        setNotice({ message: "The earlier transaction failed. The draft can be signed again.", signature, error: true });
+        return;
+      }
+      const published = await confirmDraft(draft);
+      setNotice({ message: published ? "Transaction finalized and content published." : "Waiting for matching finalized content.",
+        signature, draft: published ? undefined : draft });
+      await refresh();
+    });
   }
 
   function submitDraft(payload: Record<string, unknown>) {
@@ -260,10 +281,26 @@ export default function Home() {
         setPicker(true);
         throw new Error("Connect the wallet for this session to sign.");
       }
-      const { id } = await request<{ id: string }>({ op: "stage", payload });
-      try { await sign({ kind: "draft", id }, id); }
-      catch (error) { await refresh(); throw error; }
-      if (payload.kind === "campaign") setCreate(false);
+      const isCampaign = payload.kind === "campaign";
+      setFunding(isCampaign);
+      try {
+        setNotice({ message: "Saving draft…" });
+        const { id } = await request<{ id: string }>({ op: "stage", payload });
+        try { await sign({ kind: "draft", id }, id); }
+        catch (error) {
+          await refresh().catch(() => {});
+          throw error;
+        }
+        if (isCampaign) {
+          const next = { ...landing, mode: "My campaigns" } as const;
+          window.history.replaceState(null, "", locationUrl(next));
+          locationRef.current = next;
+          setLocation(next);
+          await refresh(null, null).catch(() => {});
+        }
+      } finally {
+        setFunding(false);
+      }
     });
   }
 
@@ -272,88 +309,84 @@ export default function Home() {
   }
 
   function select(campaign: string | null, index: number | null = null) {
-    setSelection(campaign);
-    setTask(index);
-    setCreate(false);
-    void run(async () => { await refresh(campaign, index); });
+    navigate({ mode: mode ?? "Campaigns", selection: campaign, task: index, create: false });
   }
 
-  function changeMode(tab: string) {
-    setMode(tab);
-    select(null);
+  function changeMode(next: WorkspaceSeat, begin = false) {
+    navigate({ ...landing, mode: next, create: begin });
+  }
+
+  function enter(next: WorkspaceSeat, begin = false) {
+    changeMode(next, begin);
+    if (!state?.wallet) setPicker(true);
   }
 
   async function signOut() {
     await run(async () => {
+      await request({ op: "signOut" });
+      readVersion.current++;
+      setLoading(false);
       setConnected(null);
       setState(previous => previous ? { program: previous.program, mint: previous.mint, wallet: null } : null);
-      await request({ op: "signOut" });
-      setMode("Campaigns");
-      setSelection(null);
-      setTask(null);
-      setCreate(false);
-      await refresh(null, null);
     });
   }
 
-  const detail = state?.detail;
-  const current = detail?.task;
-  const owner = detail?.owner === state?.wallet;
+  const detail = state?.detail?.address === selection ? state.detail : null;
+  const current = detail?.task?.index === task ? detail?.task : null;
+  const owner = !!detail && detail.owner === state?.wallet;
   const end = Number(current?.windowEnd ?? 0) * 1_000;
-  const windowOpen = end > now;
-  const tabs = ["Campaigns", "My campaigns", "Review desk", "Administration"];
+  const windowOpen = now === 0 || end > now;
+  const taskReady = !loading && task !== null && task < (detail?.taskCount ?? 0) && !!detail?.statuses[task] &&
+    (current !== null || detail.statuses[task].status === null);
+  const title = views.find(view => view.seat === mode)?.label;
   const list = state?.campaigns?.filter(item => mode !== "My campaigns" || item.owner === state.wallet) ?? [];
   const context = detail ? { campaign: detail.address, taskIndex: task } : {};
 
   return <>
+    <a className="lv-skip" href="#main">Skip to content</a>
     <header className="header">
       <div className="header-inner">
-        <button className="brand" onClick={() => changeMode("Campaigns")} aria-label="LabelVault home">
-          <img src="/vault.svg" alt="" width="39" height="39" /> <span>LabelVault</span>
+        <button className="brand" onClick={() => navigate(landing)} aria-label="LabelVault home">
+          <Image unoptimized src="/vault.svg" alt="" width="36" height="36" /> <span>LabelVault</span>
         </button>
-        <div className="header-controls"><span className="network"><i /> Solana devnet</span>
-          {state?.wallet && <button className="button quiet wallet-id" onClick={() => void signOut()} title="Sign out"><Wallet size={15} /> {short(state.wallet)} <X size={14} /></button>}
-          {(!state?.wallet || !connected) && <button className="button primary" onClick={() => setPicker(true)}><Wallet size={16} /> Connect wallet</button>}
+        {!mode && <nav className="lv-public-nav" aria-label="Product">
+          <a href="#workflow">How it works</a><a href="#roles">Roles</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a>
+        </nav>}
+        <div className="header-controls"><span className="network"><i /> <span className="lv-solana">Solana </span>Devnet</span>
+          {mode && state?.wallet && <button className="button quiet wallet-id" onClick={() => void signOut()} aria-label={`Sign out of ${short(state.wallet)}`}><Wallet size={15} /> {short(state.wallet)} <X size={14} /></button>}
+          {(!mode || !state?.wallet || !connected) && <button className="button primary" onClick={() => {
+            if (!mode) enter("Campaigns");
+            else setPicker(true);
+          }}><Wallet size={16} /> {mode ? "Connect wallet" : "Open app"}</button>}
         </div>
       </div>
     </header>
-    <main className="layout" aria-busy={busy}>
+    <div className={mode ? "lv-app-frame" : "lv-public-frame"}>
+      {mode && <aside className="lv-sidebar">
+        <nav aria-label="Workspace views">
+          {views.filter(view => view.seat !== "Administration" || (state?.wallet && (state.admin || state.config === null))).map(({ seat, label, icon: Icon }) =>
+            <button key={seat} aria-current={seat === mode ? "page" : undefined} onClick={() => changeMode(seat)}><Icon size={17} /> {label}</button>)}
+        </nav>
+        <div className="lv-sidebar-foot"><LockKeyhole size={16} /><span>Escrow on Solana</span>
+          {state?.program && <Address value={state.program} label="Program" />}</div>
+      </aside>}
+      <main id="main" className={mode ? "layout lv-work-main" : "layout"} aria-busy={busy || loading}>
+      {mode && <div className="lv-workbar"><div><PanelTop size={16} /> Workspace <ChevronRight size={13} /> {title}</div>
+        <button className="text-button" disabled={busy || loading} onClick={() => void run(async () => { await refresh(); })}><RefreshCw size={15} /> Refresh</button>
+      </div>}
       {notice && <div className={`notice ${notice.error ? "error" : ""}`} role={notice.error ? "alert" : "status"}>
         {notice.error ? <CircleHelp size={17} /> : <Check size={17} />}
         <span>{notice.message}</span>
-        {notice.signature && <a href={explorer(`tx/${notice.signature}`)} target="_blank" rel="noreferrer">View transaction <ArrowUpRight size={13} /></a>}
+        {notice.signature && <a href={explorer(`tx/${notice.signature}`)} target="_blank" rel="noreferrer">Explorer receipt <ArrowUpRight size={13} /></a>}
+        {notice.draft && <button className="text-button" disabled={busy} onClick={() => retryPublication(notice.draft!, notice.signature)}>Retry publication</button>}
         <button aria-label="Dismiss message" onClick={() => setNotice(null)}><X size={16} /></button>
       </div>}
-      {!state?.wallet ? <>
-        <section className="hero">
-          <div className="hero-copy">
-            <p className="eyebrow"><span /> ESCROWED DATA LABELLING</p>
-            <h1>Fund the work.<br />Pay on verdict.</h1>
-            <p>Run data labelling campaigns with funded tasks, independent reviews, and verifiable payouts on Solana.</p>
-            <button className="button primary large" onClick={() => setPicker(true)}>Enter the workspace <ArrowRight size={18} /></button>
-          </div>
-          <div className="hero-visual" aria-label="Campaign escrow flow">
-            <div className="visual-grid" />
-            <div className="ledger">
-              <div className="ledger-top"><div className="ledger-icon"><Layers3 size={22} /></div><div><span>CAMPAIGN VAULT</span><strong>25.00 <small>test tokens</small></strong></div><i /></div>
-              <div className="ledger-line"><LockKeyhole size={15} /> <span>Escrow funded</span><span>10 tasks</span></div>
-              <div className="ledger-line"><ShieldCheck size={15} /> <span>Reviewer verdict</span><span>2 matching</span></div>
-              <div className="ledger-line"><Clock3 size={15} /> <span>Owner approval window</span><span>72 hours</span></div>
-              <div className="ledger-meter"><span /><span /><span /><span /><span /></div>
-            </div>
-          </div>
-        </section>
-        <section className="workflow" aria-label="How it works">
-          <article><Layers3 /><h2>Fund a campaign</h2><p>Set task prompts and a reward. The full budget goes into escrow before work starts.</p></article>
-          <article><Fingerprint /><h2>Submit and review</h2><p>Trainers submit answers off-chain. Approved reviewers record verdicts on-chain.</p></article>
-          <article><ArrowDownLeft /><h2>Settle after 72 hours</h2><p>Accepted work can settle when the approval window ends. Reviewers claim matching fees.</p></article>
-        </section>
-      </> : <>
-        <nav className="tabs" aria-label="Workspace views">
-          {tabs.map(tab => <button key={tab} className={tab === mode ? "active" : ""} onClick={() => changeMode(tab)}>{tab}</button>)}
-          <button className="refresh" aria-label="Refresh confirmed state" onClick={() => void run(async () => { await refresh(); })}><RefreshCw size={17} /></button>
-        </nav>
-        {mode === "Administration" ? <section className="panel stack">
+      {!mode ? <Landing onEnter={enter} /> : !state?.wallet ? <section className="panel empty lv-access">
+        <Wallet size={26} /><h1>{create ? "Create a campaign" : title}</h1>
+        <p>Connect a Solana wallet and sign in to open the workspace.</p>
+        <button className="button primary" onClick={() => setPicker(true)}>Connect wallet <ArrowRight size={16} /></button>
+      </section> : <>
+        {mode === "Administration" && (state.admin || state.config === null) ? <section className="panel stack">
           <div><p className="eyebrow">PROTOCOL CONFIGURATION</p><h1>Administration</h1></div>
           {state.config ? <>
             <div className="metrics">
@@ -371,6 +404,7 @@ export default function Home() {
               </div>) : <p className="muted">No pending access requests.</p>}
             </>}
           </> : <form className="form stack" onSubmit={e => { e.preventDefault(); transact("setup", { treasury: value(e, "treasury"), buyback: value(e, "buyback") }); }}>
+            <p className="notice">Setup permanently records the signer and both payout wallets. Confirm the addresses with the project team before signing.</p>
             <p>Trainer 40% · Reviewer 30% · Treasury 15% · Buyback 15% · 72-hour approval window</p>
             <label>Treasury wallet<input name="treasury" required /></label><label>Buyback wallet<input name="buyback" required /></label>
             <button className="button primary" disabled={busy}>Initialize configuration</button>
@@ -383,44 +417,60 @@ export default function Home() {
               await request({ op: "requestReviewAccess" }); setNotice({ message: "Reviewer access requested." });
             })}>Request access <ArrowRight size={16} /></button>
           </section> : create ? <section className="panel stack">
-            <button className="text-button" onClick={() => setCreate(false)}><ArrowLeft size={16} /> Campaigns</button>
-            <h1>Fund a campaign</h1>
-            <CampaignForm mint={state.mint} config={state.config} busy={busy} onSubmit={submitDraft} />
+            <button className="text-button" onClick={() => changeMode("My campaigns")}><ArrowLeft size={16} /> Campaigns</button>
+            <h1>Create a campaign</h1>
+            <CampaignForm mint={state.mint} ready={!!state.config} busy={busy} funding={funding} onSubmit={submitDraft} />
           </section> : detail && detail.address === selection ? <>
             <section className="panel campaign-header stack">
               <button className="text-button" onClick={() => select(null)}><ArrowLeft size={16} /> All campaigns</button>
               <div className="line"><div><p className="eyebrow">CAMPAIGN <Address value={detail.address} /></p><h1>{detail.title}</h1></div>
-                <span className="status status-open"><i />{detail.status === CampaignStatus.Open ? "Open" : "Closed"}</span></div>
+                <span className={`status ${detail.status === CampaignStatus.Open ? "status-open" : "status-closed"}`}><i />{detail.status === CampaignStatus.Open ? "Open" : "Closed"}</span></div>
               <div className="metrics">
                 <div><span>Escrow balance</span><strong>{units(detail.vault)}</strong></div>
                 <div><span>Trainer reward</span><strong>{units(detail.reward)}</strong></div>
                 <div><span>Released funds</span><strong>{units(detail.released)}</strong></div>
                 <div><span>Tasks submitted</span><strong>{detail.submittedCount} / {detail.taskCount}</strong></div>
               </div>
-              <p className="muted">{detail.progress.unsubmitted} unsubmitted · {detail.progress.awaitingReview} awaiting review · {detail.progress.accepted} accepted · {detail.progress.rejectedByReviewers + detail.progress.rejectedByOrganization} rejected · {detail.progress.settled} settled</p>
+              <div className="lv-progress">
+                <div className="lv-progress-track" aria-hidden="true">
+                  {(["settled", "accepted", "awaitingReview", "rejectedByReviewers", "rejectedByOrganization", "unsubmitted"] as const)
+                    .map(key => <span key={key} className={`lv-progress-${key}`} style={{ flexGrow: detail.progress[key] }} />)}
+                </div>
+                <div className="lv-progress-labels">
+                  <span>{detail.progress.unsubmitted} {detail.status === CampaignStatus.Closed ? "unsubmitted" : "open"}</span><span>{detail.progress.awaitingReview} in review</span>
+                  <span>{detail.progress.accepted} accepted</span><span>{detail.progress.rejectedByReviewers + detail.progress.rejectedByOrganization} rejected</span>
+                  <span>{detail.progress.settled} settled</span>
+                </div>
+              </div>
               <div className="line owner-controls"><span className="muted">Token base units · <Address value={detail.mint} label="Mint" /></span>
                 {owner && <div className="actions">
-                  {detail.progress.settled > 0 && <a className="button outline" href={`/api/vault?campaign=${detail.address}&export=jsonl`} download>Export settled labels</a>}
+                  {detail.progress.settled > 0 && <a className="button outline" href={`/api/vault?campaign=${detail.address}&export=jsonl`} download><Download size={15} /> Export settled labels</a>}
                   {detail.status === CampaignStatus.Open && <button className="button outline" disabled={busy}
-                    onClick={() => transact("close", { campaign: detail.address })}>Close · release {units(BigInt(detail.price) * BigInt(detail.taskCount - detail.submittedCount))}</button>}
+                    onClick={() => setCloseOpen(open => !open)}>Close campaign</button>}
                   <button className="button primary" disabled={busy || BigInt(detail.released) === 0n}
                     onClick={() => transact("withdraw", { campaign: detail.address })}>Withdraw released funds</button>
                 </div>}
               </div>
+              {owner && closeOpen && <div className="notice lv-close"><div>
+                <strong>Close this campaign?</strong>
+                <p>{units(BigInt(detail.price) * BigInt(detail.taskCount - detail.submittedCount))} base units for unsubmitted tasks will become withdrawable. Submitted tasks stay reserved.</p></div>
+                <button className="button outline" onClick={() => setCloseOpen(false)}>Cancel</button>
+                <button className="button primary" disabled={busy} onClick={() => { setCloseOpen(false); transact("close", { campaign: detail.address }); }}>Confirm close</button>
+              </div>}
             </section>
             <div className="workspace">
               <section className="panel tasks">
                 <div className="line"><h2>Tasks</h2>{mode === "Review desk" && detail.nextReview !== null &&
                   <button className="text-button" onClick={() => select(detail.address, detail.nextReview)}>Next review <ArrowRight size={15} /></button>}</div>
-                {detail.statuses.map((item, index) => <button className={`task-row ${index === task ? "selected" : ""}`}
+                {detail.statuses.map((item, index) => <button className={`task-row ${index === task ? "selected" : ""}`} aria-current={index === task ? "true" : undefined}
                   key={item.key} onClick={() => select(detail.address, index)}>
-                  <FileText size={17} /><span><strong>Task {index + 1}</strong><Status status={item.status} /></span><ChevronRight size={16} />
+                  <FileText size={17} /><span><strong>Task {index + 1}</strong><small>{detail.prompts[index]}</small><Status status={item.status} closed={detail.status === CampaignStatus.Closed} /></span><ChevronRight size={16} />
                 </button>)}
               </section>
               <section className="panel stack task-panel" key={`${detail.address}/${task}`}>
-                {task === null ? <div className="empty"><FileText size={28} /><h2>Select a task</h2><p>Open a task to see its prompt and verified submission state.</p></div> : <>
-                  <div className="line"><h2>Task {task + 1}</h2><Status status={current?.status ?? null} /></div>
-                  <p className="prompt">{detail.prompts[task]}</p>
+                {task === null || !taskReady ? <div className="empty"><FileText size={28} /><h2>{loading ? "Loading task…" : task === null ? "Select a task" : "Task unavailable"}</h2><p>{task === null ? "Open a task to see its prompt and verified submission state." : "Refresh or select another task."}</p></div> : <>
+                  <div className="line"><h2>Task {task + 1}</h2><Status status={current?.status ?? null} closed={detail.status === CampaignStatus.Closed} /></div>
+                  <div className="prompt"><span>DATASET PROMPT</span><p>{detail.prompts[task]}</p></div>
                   {!current && detail.status === CampaignStatus.Open && <form className="form stack" onSubmit={e => {
                     e.preventDefault(); submitDraft({ kind: "answer", ...context, body: value(e, "answer") });
                   }}><label>Your answer<textarea required maxLength={8000} rows={5} name="answer" /></label>
@@ -430,13 +480,20 @@ export default function Home() {
                       <Address value={current.key} label="Submission on Solana" />
                       <span className="fingerprint" title={current.fingerprint}><Fingerprint size={15} /> {short(current.fingerprint)}</span>
                     </div>
-                    {current.visible && <div className="answer"><h3>{current.visible.level === "full" ? "Answer" : "Answer preview"}</h3><p>{current.visible.text}</p></div>}
+                    {current.visible && <div className="answer"><h3>{current.visible.level === "full" ? "Answer" : "Answer preview"}</h3><p>{current.visible.text}</p>
+                      {current.visible.level === "preview" && <p className="muted">The complete label becomes available after settlement.</p>}</div>}
                     {current.status === SubmissionStatus.Accepted && <div className="deadline"><Clock3 size={18} />
-                      <div><strong>{windowOpen ? "Owner approval window open" : "Ready to settle"}</strong><span>{new Date(end).toLocaleString()}</span></div></div>}
+                      <div><strong>{windowOpen ? "Owner approval window open" : "Ready to settle"}</strong><span>{formatRemainingWindow(end, now)} · {new Date(end).toLocaleString()}</span></div></div>}
                     {current.canReview && <form className="form stack" onSubmit={e => {
                       e.preventDefault(); submitDraft({ kind: "review", ...context, body: value(e, "note"), approve: value(e, "verdict") === "approve", rating: Number(value(e, "rating")) });
-                    }}><div className="inline"><label>Verdict<select name="verdict"><option value="approve">Approve</option><option value="reject">Reject</option></select></label>
-                      <label>Rating<select name="rating" defaultValue="4">{[1, 2, 3, 4, 5].map(n => <option key={n}>{n}</option>)}</select></label></div>
+                    }}>
+                      <fieldset className="lv-choices"><legend>Verdict</legend>
+                        <label><input type="radio" name="verdict" value="approve" required /> Approve</label>
+                        <label><input type="radio" name="verdict" value="reject" /> Reject</label>
+                      </fieldset>
+                      <fieldset className="lv-choices"><legend>Rating out of 5</legend>
+                        {[1, 2, 3, 4, 5].map(n => <label key={n}><input type="radio" name="rating" value={n} required /> {n}</label>)}
+                      </fieldset>
                       <label>Review note<textarea required maxLength={8000} rows={3} name="note" /></label>
                       <button className="button primary" disabled={busy}>Submit review <ShieldCheck size={16} /></button></form>}
                     {owner && current.status === SubmissionStatus.Accepted && windowOpen && <form className="form stack" onSubmit={e => {
@@ -454,9 +511,11 @@ export default function Home() {
                 </>}
               </section>
             </div>
-          </> : <section className="panel stack">
-            <div className="line"><div><p className="eyebrow">WORKSPACE</p><h1>{mode}</h1></div>
-              {mode !== "Review desk" && <button className="button primary" onClick={() => setCreate(true)}>New campaign <ArrowRight size={16} /></button>}</div>
+          </> : selection ? <section className="panel empty"><Layers3 size={26} /><h1>{loading ? "Loading campaign…" : "Campaign unavailable"}</h1>
+            <button className="button outline" onClick={() => changeMode(mode)}>Back to {title}</button>
+          </section> : <section className="panel stack">
+            <div className="line"><div><h1>{title}</h1><p className="muted">{mode === "Review desk" ? "Select a campaign to find its next eligible review." : "Browse funded data labeling campaigns."}</p></div>
+              {mode !== "Review desk" && <button className="button primary" onClick={() => changeMode("My campaigns", true)}>New campaign <ArrowRight size={16} /></button>}</div>
             {list.length ? <div className="campaign-list">{list.map(item => <button key={item.address} className="campaign-tile" onClick={() => select(item.address)}>
               <span className="tile-icon"><Layers3 size={20} /></span><span><strong>{item.title}</strong><small>{short(item.address)}</small></span><ChevronRight size={18} />
             </button>)}</div> : <div className="empty"><Layers3 size={30} /><h2>No campaigns here yet</h2><p>Fund a campaign to publish the first tasks.</p></div>}
@@ -467,30 +526,38 @@ export default function Home() {
           {state.drafts.map(draft => <div className="row" key={draft.id}>
             <span>{draft.kind[0].toUpperCase() + draft.kind.slice(1)} · {short(draft.campaign)}{draft.taskIndex === null ? "" : ` · Task ${draft.taskIndex + 1}`}</span>
             <div className="actions">
-              <button className="button quiet" disabled={busy} onClick={() => void run(async () => {
-                const published = await confirmDraft(draft.id);
-                setNotice({ message: published ? "Content confirmed and published." : "Matching on-chain content has yet to finalize." });
+              {receipts[draft.id] && <a className="button quiet" href={explorer(`tx/${receipts[draft.id]}`)} target="_blank" rel="noreferrer">Receipt <ArrowUpRight size={13} /></a>}
+              <button className="button quiet" disabled={busy} onClick={() => retryPublication(draft.id, receipts[draft.id])}>Retry publication</button>
+              {!receipts[draft.id] && <button className="button outline" disabled={busy} onClick={() => void run(async () => {
+                try { await request({ op: "publish", id: draft.id }); }
+                catch (error) {
+                  if (!(error instanceof ApiError) || error.status !== 409) throw error;
+                  await sign({ kind: "draft", id: draft.id }, draft.id);
+                  return;
+                }
+                setNotice({ message: "The existing transaction was finalized and published." });
                 await refresh();
-              })}>Retry confirmation</button>
-              <button className="button outline" disabled={busy} onClick={() => void run(() => sign({ kind: "draft", id: draft.id }, draft.id))}>Sign draft</button>
+              })}>Sign draft</button>}
             </div>
           </div>)}
         </section>}
       </>}
       <footer className="footer">
-        <span><img src="/vault.svg" alt="" width="23" height="23" /> LabelVault</span>
+        <span><Image unoptimized src="/vault.svg" alt="" width="23" height="23" /> LabelVault</span>
         <div>{state?.program && <Address value={state.program} label="Program" />}{state?.mint && <Address value={state.mint} label="Demo mint" />}</div>
       </footer>
-    </main>
-    {picker && <div className="overlay" onClick={() => setPicker(false)}>
-      <section className="modal stack" role="dialog" aria-modal="true" aria-labelledby="connect-title" onClick={e => e.stopPropagation()}>
+      </main>
+    </div>
+    <dialog ref={dialog} className="modal" aria-labelledby="connect-title" onClose={() => setPicker(false)}
+      onClick={event => { if (event.target === event.currentTarget) setPicker(false); }}>
+      <section className="stack">
         <div className="line"><h2 id="connect-title">Connect a Solana wallet</h2><button className="text-button" aria-label="Close wallet picker" onClick={() => setPicker(false)}><X size={19} /></button></div>
         <p>Choose a wallet with devnet enabled and sign the message to open your workspace.</p>
         {providers.length ? providers.map(provider => <button className="wallet-option" key={provider.name} disabled={busy} onClick={() => void connect(provider)}>
-          <img src={provider.icon} width={26} height={26} alt="" />{provider.name}<ChevronRight size={18} />
+          <Image unoptimized src={provider.icon} width={26} height={26} alt="" />{provider.name}<ChevronRight size={18} />
         </button>) : <p className="wallet-empty"><Wallet size={20} /> Open this page in a browser with a Solana Wallet Standard extension.</p>}
         {notice?.error && <p className="muted" role="alert">{notice.message}</p>}
       </section>
-    </div>}
+    </dialog>
   </>;
 }

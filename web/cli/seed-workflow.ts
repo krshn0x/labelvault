@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { chain } from "../shared/chain";
+import { hashText, hex, unhex } from "../shared/chain";
 import { SubmissionStatus } from "../shared/generated";
-import { fixture, log, REWARD, sleep } from "./fixture";
+import { type fixture, REWARD } from "./fixture";
 import { siteClient } from "./site-client";
+import type { DemoState, SeedCheckpoint } from "./demo-state";
+import type { Instruction, KeyPairSigner } from "@solana/kit";
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const prompts = [
@@ -22,55 +24,98 @@ const answers = [
   "Mixed. The reviewer criticizes slow service while giving a clearly positive assessment of the food.",
 ];
 
-async function seed(f: Fixture, site?: string) {
-  const id = BigInt(Date.now()) * 1_000n;
-  const { owner, trainer, reviewers, rpc, transact } = f;
+type Api = ReturnType<typeof siteClient>;
+
+export async function seedCampaign(f: Fixture, site: string | null, checkpoint: SeedCheckpoint,
+  save: () => Promise<void>, version: 0 | 1 = 1): Promise<NonNullable<DemoState["campaign"]>> {
+  const id = BigInt(checkpoint.campaignId);
+  const { owner, trainer, reviewers, rpc } = f;
   const c = await f.open(id, prompts.length);
-  const ownerApi = site ? siteClient(site, rpc) : null;
-  const trainerApi = site ? siteClient(site, rpc) : null;
-  const reviewerApis = site ? reviewers.slice(0, 2).map(() => siteClient(site, rpc)) : [];
-  if (ownerApi && trainerApi) {
-    await ownerApi.signIn(owner);
-    await trainerApi.signIn(trainer);
-    for (const [i, api] of reviewerApis.entries()) await api.signIn(reviewers[i]);
+  async function connect(signer: KeyPairSigner) {
+    if (!site) return null;
+    const api = siteClient(site, rpc);
+    await api.signIn(signer);
+    return api;
   }
-  async function finalized() {
-    const finalizedChain = chain(rpc);
-    for (let attempt = 0; attempt < 45; attempt++) {
-      if (await finalizedChain.campaign(c.campaign)) return;
-      await sleep(1_000);
+  const ownerApi = await connect(owner);
+  const trainerApi = await connect(trainer);
+  const reviewerApis = await Promise.all(reviewers.map(connect));
+
+  // Save the exact draft before signing. On retry its fingerprint and publication ID
+  // must survive even when the transaction landed and the HTTP response was lost.
+  async function step(key: string, signer: KeyPairSigner, api: Api | null, payload: object,
+    applied: (fingerprint: string) => Promise<boolean>, build: (fingerprint: Uint8Array) => Promise<Instruction>) {
+    let draft = checkpoint.drafts[key];
+    if (api && !draft) {
+      const staged = await api.stage(payload);
+      draft = { id: staged.id, fingerprint: hex(staged.fingerprint) };
+      checkpoint.drafts[key] = draft;
+      await save();
     }
-    throw new Error("The campaign did not finalize on devnet");
+    const fingerprint = draft?.fingerprint ?? await hashText(JSON.stringify(payload));
+    if (!await applied(fingerprint)) {
+      await f.transact(signer, key, [await build(unhex(fingerprint))], { version });
+    }
+    if (api) await api.publish(draft.id);
   }
-  const campaignDraft = ownerApi ? await ownerApi.stage({ kind: "campaign", campaignId: id.toString(), mint: f.mint,
-    reward: REWARD.toString(), title: "Sentiment Lab · campaign 01", prompts }) : null;
-  const funding = await transact(owner, "Fund the devnet ten-task demonstration", [c.create()], { version: 1 });
-  await finalized();
-  if (ownerApi && campaignDraft) await ownerApi.publish(campaignDraft.id);
+
+  const csv = ["prompt", ...prompts.map(prompt => '"' + prompt.replaceAll('"', '""') + '"')].join("\n");
+  await step("Fund campaign", owner, ownerApi, { kind: "campaign", campaignId: checkpoint.campaignId,
+    mint: f.mint, reward: REWARD.toString(), title: "Sentiment Lab · campaign 01", dataset: { format: "csv", text: csv } },
+  async () => {
+    const data = await f.ledger.campaign(c.campaign);
+    if (!data) return false;
+    assert.equal(data.owner, owner.address);
+    assert.equal(data.campaignId, id);
+    assert.equal(data.mint, f.mint);
+    assert.equal(data.reward, REWARD);
+    assert.equal(data.taskCount, prompts.length);
+    return true;
+  }, async () => c.create());
+
   const submissions = [];
   for (const [index, answer] of answers.entries()) {
     const task = { campaign: c.campaign, taskIndex: index };
-    const draft = trainerApi ? await trainerApi.stage({ kind: "answer", ...task, body: answer }) : null;
-    const submit = await transact(trainer, `Submit devnet task ${index + 1}`, [await c.submit(index, trainer, draft?.fingerprint)], { version: 1 });
-    if (trainerApi && draft) await trainerApi.publish(draft.id);
-    const reviews = [];
-    for (const [i, reviewer] of reviewers.slice(0, 2).entries()) {
-      const api = reviewerApis[i];
-      const review = api ? await api.stage({ kind: "review", ...task, body: "The classification reflects the entire sample.", approve: true, rating: 4 }) : null;
-      reviews.push(await transact(reviewer, `Approve devnet task ${index + 1}`,
-        [await c.review(index, reviewer, true, 4, review?.fingerprint)], { version: 1 }));
-      if (api && review) await api.publish(review.id);
-    }
-    const accepted = (await c.submissions())[index];
-    assert(accepted?.status === SubmissionStatus.Accepted);
-    const settlesAfter = new Date(Number(accepted.windowEnd) * 1_000).toISOString();
-    const proof = { task: index + 1, taskIndex: index, submission: c.keys[index], answer, submit, reviews, settlesAfter };
-    submissions.push(proof);
-    log(proof);
-  }
-  return { campaign: c.campaign, campaignId: id.toString(), taskCount: prompts.length, escrow: c.escrow,
-    funding, trainer: trainer.address, submissions };
-}
+    const submission = async () => (await c.submissions())[index];
+    await step(`Submit task ${index}`, trainer, trainerApi, { kind: "answer", ...task, body: answer },
+      async fingerprint => {
+        const data = await submission();
+        if (!data) return false;
+        assert.equal(data.trainer, trainer.address);
+        assert.equal(hex(data.answerHash), fingerprint);
+        return true;
+      }, fingerprint => c.submit(index, trainer, fingerprint));
 
-export const draftSeed = (f: Fixture, site: string) => seed(f, site);
-export const devnetProof = (f: Fixture) => seed(f);
+    const votes = index === 0 ? [true, true] : [true, false, true];
+    for (const [i, approve] of votes.entries()) {
+      const reviewer = reviewers[i];
+      const rating = approve ? 4 : 2;
+      const body = approve ? "The answer reflects the sample." : "The justification needs more detail.";
+      await step(`Review task ${index} by reviewer ${i + 1}`, reviewer, reviewerApis[i],
+        { kind: "review", ...task, body, approve, rating }, async fingerprint => {
+          const data = await f.ledger.review(c.keys[index], reviewer.address);
+          if (!data) return false;
+          assert.equal(data.approve, approve);
+          assert.equal(data.rating, rating);
+          assert.equal(hex(data.noteHash), fingerprint);
+          return true;
+        }, fingerprint => c.review(index, reviewer, approve, rating, fingerprint));
+    }
+    if (index === 1) {
+      await step("Owner rejection after tiebreak", owner, ownerApi,
+        { kind: "reason", ...task, body: "The label needs separate ratings for service and food." }, async fingerprint => {
+          const data = await submission();
+          if (data?.status !== SubmissionStatus.RejectedByOrganization) return false;
+          assert.equal(hex(data.reasonHash), fingerprint);
+          return true;
+        }, fingerprint => c.reject(index, owner, fingerprint));
+    }
+    const data = await submission();
+    assert(data);
+    if (index === 0) assert(data.status === SubmissionStatus.Accepted || data.status === SubmissionStatus.Settled);
+    else assert.equal(data.status, SubmissionStatus.RejectedByOrganization);
+    submissions.push({ taskIndex: index, submission: c.keys[index], answer,
+      settlesAfter: data.status === SubmissionStatus.RejectedByOrganization ? null : new Date(Number(data.windowEnd) * 1_000).toISOString() });
+  }
+  return { address: c.campaign, campaignId: checkpoint.campaignId, taskCount: prompts.length, escrow: c.escrow, submissions };
+}

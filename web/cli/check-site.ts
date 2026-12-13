@@ -2,16 +2,18 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chain, hex } from "../shared/chain";
+import { chain, ensureAta, hex } from "../shared/chain";
 import { SubmissionStatus as Status } from "../shared/generated";
 import { fixture, localTestPayer, log, isLocal, PRICE, REWARD } from "./fixture";
+import { seedCampaign } from "./seed-workflow";
+import type { SeedCheckpoint } from "./demo-state";
 import { SiteError, siteClient } from "./site-client";
 
 const rpcUrl = process.env.LABELVAULT_RPC ?? "http://127.0.0.1:18899";
 const url = process.env.LABELVAULT_SITE ?? "http://127.0.0.1:18777";
 assert(isLocal(rpcUrl) && isLocal(url));
 const payer = await localTestPayer(rpcUrl);
-const f = await fixture(rpcUrl, payer, { owner: payer });
+const f = await fixture(rpcUrl, payer, { owner: payer, localRehearsal: true });
 const { owner, trainer, admin, reviewers: [one, two, three], caller, rpc } = f;
 await f.prepare();
 const ownerApi = siteClient(url, rpc);
@@ -56,7 +58,12 @@ const campaignDraft = await ownerApi.request<{ id: string; quote: typeof quote }
 assert.deepEqual(campaignDraft.quote, quote);
 const competingDraft = await ownerApi.stage({ ...campaignFields, title: "Alternative title", prompts });
 await assert.rejects(ownerApi.publish(campaignDraft.id, false), e => e instanceof SiteError && e.code === 409);
-const funding = await ownerApi.sign(owner, { kind: "draft", id: campaignDraft.id });
+const funding = await ownerApi.sign(owner, { kind: "draft", id: campaignDraft.id }, [campaign.create()]);
+assert.deepEqual(await ownerApi.request({ op: "transactionStatus", signature: funding }), { status: "finalized" });
+await assert.rejects(anon.request({ op: "transactionStatus", signature: funding }),
+  error => error instanceof SiteError && error.code === 401);
+await assert.rejects(ownerApi.request({ op: "transactionStatus", signature: "invalid" }),
+  error => error instanceof SiteError && error.code === 400);
 assert.equal(await f.balance(campaign.escrow), BigInt(quote.totalDeposit));
 const copies = await Promise.all([ownerApi.publish(campaignDraft.id), ownerApi.publish(campaignDraft.id)]);
 assert.deepEqual(copies, [{ published: true }, { published: true }]);
@@ -73,7 +80,7 @@ const answer = "Positive. The synthetic customer liked the fit and battery life.
 const answerDraft = await trainerApi.stage({ kind: "answer", ...apiTask, body: answer });
 const incorrect = await trainerApi.stage({ kind: "answer", ...apiTask, body: "Different content that was never signed" });
 await assert.rejects(trainerApi.publish(answerDraft.id, false), e => e instanceof SiteError && e.code === 409);
-await trainerApi.sign(trainer, { kind: "draft", id: answerDraft.id });
+await trainerApi.sign(trainer, { kind: "draft", id: answerDraft.id }, [await campaign.submit(0, trainer, answerDraft.fingerprint)]);
 await assert.rejects(trainerApi.publish(incorrect.id, false), e => e instanceof SiteError && e.code === 409);
 assert.equal((await view(firstApi))?.visible, null);
 assert.equal((await firstApi.request<Detail>(undefined, query)).detail.nextReview, null);
@@ -87,7 +94,7 @@ assert(!JSON.stringify(await anon.request(undefined, query)).includes(answer));
 
 for (const [i, api, signer] of [[0, firstApi, one], [1, secondApi, two]] as const) {
   const review = await api.stage({ kind: "review", ...apiTask, body: `Synthetic review note ${i}`, approve: true, rating: 4 });
-  await api.sign(signer, { kind: "draft", id: review.id });
+  await api.sign(signer, { kind: "draft", id: review.id }, [await campaign.review(0, signer, true, 4, review.fingerprint)]);
   await api.publish(review.id);
   if (i === 0) {
     assert.deepEqual((await view(trainerApi))?.notes, []);
@@ -105,22 +112,22 @@ assert.equal((await view(trainerApi))?.notes.length, 2);
 assert.deepEqual(await ownerApi.exportLabels(exportQuery), { settled: 0, exported: 0, rows: [] });
 const rejectedTask = { campaign: campaign.campaign, taskIndex: 1 };
 const rejectedAnswer = await trainerApi.stage({ kind: "answer", ...rejectedTask, body: "Synthetic answer destined for owner rejection" });
-await trainerApi.sign(trainer, { kind: "draft", id: rejectedAnswer.id });
+await trainerApi.sign(trainer, { kind: "draft", id: rejectedAnswer.id }, [await campaign.submit(1, trainer, rejectedAnswer.fingerprint)]);
 await trainerApi.publish(rejectedAnswer.id);
 for (const [api, signer, approve] of [[firstApi, one, true], [secondApi, two, false], [thirdApi, three, true]] as const) {
   const review = await api.stage({ kind: "review", ...rejectedTask, body: "Synthetic tiebreak review", approve, rating: 4 });
-  await api.sign(signer, { kind: "draft", id: review.id });
+  await api.sign(signer, { kind: "draft", id: review.id }, [await campaign.review(1, signer, approve, 4, review.fingerprint)]);
   await api.publish(review.id);
   if (signer === two) assert.equal((await ownerApi.request<Detail>(undefined, query)).detail.progress.awaitingReview, 1);
 }
 const reason = await ownerApi.stage({ kind: "reason", ...rejectedTask, body: "Synthetic rejection reason" });
-await ownerApi.sign(owner, { kind: "draft", id: reason.id });
+await ownerApi.sign(owner, { kind: "draft", id: reason.id }, [await campaign.reject(1, owner, reason.fingerprint)]);
 await ownerApi.publish(reason.id);
 const [accepted] = await chain(rpc).submissions(campaign.keys, campaign.campaign);
 assert(accepted);
 assert.equal(hex(accepted.answerHash), hex(answerDraft.fingerprint));
 await f.travel(accepted.windowEnd + 10n);
-const settlement = await outsiderApi.sign(caller, { kind: "settle", ...apiTask });
+const settlement = await outsiderApi.sign(caller, { kind: "settle", ...apiTask }, await campaign.settle(0));
 const settledCampaign = (await ownerApi.request<Detail>(undefined, query)).detail;
 assert.deepEqual(settledCampaign.progress, { total: 3, unsubmitted: 1, awaitingReview: 0, accepted: 0,
   rejectedByReviewers: 0, rejectedByOrganization: 1, settled: 1 });
@@ -131,13 +138,13 @@ assert.deepEqual(await ownerApi.exportLabels(exportQuery), { settled: 1, exporte
 assert.deepEqual((await view(ownerApi))?.visible, { text: answer, level: "full" });
 assert.equal((await view(outsiderApi))?.visible, null);
 assert.equal((await view(firstApi))?.canClaim, true);
-await firstApi.sign(one, { kind: "claim", ...apiTask });
+await firstApi.sign(one, { kind: "claim", ...apiTask }, await campaign.claim(0, one));
 assert.equal((await view(firstApi))?.canClaim, false);
-await secondApi.sign(two, { kind: "claim", ...apiTask });
-await firstApi.sign(one, { kind: "claim", ...rejectedTask });
-await thirdApi.sign(three, { kind: "claim", ...rejectedTask });
-await ownerApi.sign(owner, { kind: "close", campaign: campaign.campaign });
-await ownerApi.sign(owner, { kind: "withdraw", campaign: campaign.campaign });
+await secondApi.sign(two, { kind: "claim", ...apiTask }, await campaign.claim(0, two));
+await firstApi.sign(one, { kind: "claim", ...rejectedTask }, await campaign.claim(1, one));
+await thirdApi.sign(three, { kind: "claim", ...rejectedTask }, await campaign.claim(1, three));
+await ownerApi.sign(owner, { kind: "close", campaign: campaign.campaign }, [campaign.close()]);
+await ownerApi.sign(owner, { kind: "withdraw", campaign: campaign.campaign }, [await ensureAta(owner, owner.address, f.mint), campaign.withdraw()]);
 assert.equal(await f.balance(campaign.escrow), 0n);
 const state = { campaign: campaign.campaign, submission: campaign.keys[0], mint: f.mint, funding, settlement,
   owner: owner.address, trainer: trainer.address, reviewers: [one.address, two.address], answer };
@@ -148,3 +155,30 @@ await mkdir(dirname(output), { recursive: true });
 await writeFile(output, JSON.stringify(state, null, 2));
 log({ checkpoint: "Local dataset import, wallet authentication, review, settlement and export passed",
   campaign: campaign.campaign, settlement, escrow: 0n, admin: admin.address });
+
+// Lose the process after funding confirms, before it can publish the campaign.
+// Resume from the last durable draft and run the same checkpoint again after completion.
+const checkpoint: SeedCheckpoint = { campaignId: (id + 1n).toString(), drafts: {} };
+let saved = JSON.stringify(checkpoint);
+const interrupted = { ...f, transact: async (...args: Parameters<typeof f.transact>) => {
+  await f.transact(...args);
+  throw new Error("Interrupted after funding");
+} };
+await assert.rejects(seedCampaign(interrupted, url, checkpoint, async () => { saved = JSON.stringify(checkpoint); }, 0),
+  /Interrupted after funding/);
+const resumed: SeedCheckpoint = JSON.parse(saved);
+const actions: string[] = [];
+const recovering = { ...f, transact: async (...args: Parameters<typeof f.transact>) => {
+  actions.push(args[1]);
+  return f.transact(...args);
+} };
+const persist = async () => { saved = JSON.stringify(resumed); };
+const recovered = await seedCampaign(recovering, url, resumed, persist, 0);
+assert(!actions.includes("Fund campaign"));
+assert(actions.includes("Review task 1 by reviewer 3"));
+assert(actions.includes("Owner rejection after tiebreak"));
+actions.length = 0;
+assert.deepEqual(await seedCampaign(recovering, url, JSON.parse(saved), persist, 0), recovered);
+assert.deepEqual(actions, []);
+log({ checkpoint: "Interrupted campaign recovered with one deposit; completed replay sent zero transactions",
+  campaign: recovered.address });

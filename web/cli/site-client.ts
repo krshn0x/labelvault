@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { getBase64EncodedWireTransaction, getSignatureFromTransaction, getTransactionDecoder, signTransaction,
-  type KeyPairSigner } from "@solana/kit";
-import { fromBase64, toBase64, unhex, type Rpc } from "../shared/chain";
+import { getBase64EncodedWireTransaction, getSignatureFromTransaction, getTransactionDecoder, getCompiledTransactionMessageDecoder, blockhash, signTransaction,
+  type KeyPairSigner, type Address, type Instruction } from "@solana/kit";
+import { campaignTransaction, fromBase64, toBase64, unhex, type Rpc } from "../shared/chain";
 import { sleep } from "./fixture";
 
 export class SiteError extends Error {
@@ -14,6 +14,17 @@ export async function assertSitePinned(site: string, rpc: Rpc, expected: { progr
   assert.equal(advertised.program, expected.program, `${site} serves a different LabelVault program`);
   assert.equal(advertised.mint, expected.mint,
     `${site} advertises mint ${advertised.mint ?? "(unset)"}; set its LABELVAULT_MINT variable to ${expected.mint}`);
+}
+
+export function verifiedTransaction(wire: string, payer: Address, instructions: Instruction[]) {
+  const received = getTransactionDecoder().decode(fromBase64(wire));
+  const message = getCompiledTransactionMessageDecoder().decode(received.messageBytes);
+  // The block height is client metadata. Only the recent blockhash is in the signed message.
+  const expected = campaignTransaction(payer, instructions, 0, {
+    blockhash: blockhash(message.lifetimeToken), lastValidBlockHeight: 0n,
+  });
+  assert.deepEqual(received.messageBytes, expected.messageBytes, "Worker transaction differs from the requested action");
+  return expected;
 }
 
 export function siteClient(url: string, rpc: Rpc) {
@@ -73,9 +84,9 @@ export function siteClient(url: string, rpc: Rpc) {
     }
     throw new Error("Draft did not publish");
   }
-  async function sign(signer: KeyPairSigner, action: object) {
+  async function sign(signer: KeyPairSigner, action: object, expected: Instruction[]) {
     const { transaction: wire } = await request<{ transaction: string }>({ op: "build", action, version: 0 });
-    const transaction = getTransactionDecoder().decode(fromBase64(wire));
+    const transaction = verifiedTransaction(wire, signer.address, expected);
     const signed = await signTransaction([signer.keyPair], transaction);
     const signature = getSignatureFromTransaction(signed);
     assert.equal(await rpc.sendTransaction(getBase64EncodedWireTransaction(signed), {

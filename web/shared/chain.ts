@@ -1,7 +1,7 @@
 import {
   address, appendTransactionMessageInstructions, createSolanaRpc, createTransactionMessage,
   getBase64EncodedWireTransaction, pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
-  compileTransaction, type Address, type Instruction, type ReadonlyUint8Array, type TransactionSigner,
+  compileTransaction, type Address, type Blockhash, type Instruction, type ReadonlyUint8Array, type TransactionSigner,
 } from "@solana/kit";
 import {
   findAssociatedTokenPda, getCreateAssociatedTokenIdempotentInstruction, TOKEN_PROGRAM_ADDRESS,
@@ -113,16 +113,20 @@ export function chain(rpc: Rpc, commitment: "finalized" | "confirmed" = "finaliz
  };
 }
 
-export async function unsignedTransaction(rpc: Rpc, payer: Address, instructions: Instruction[], version: 0 | 1) {
-  const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
-  const transaction = pipe(
+export function campaignTransaction(payer: Address, instructions: Instruction[], version: 0 | 1,
+  blockhash: { blockhash: Blockhash; lastValidBlockHeight: bigint }) {
+  return pipe(
     createTransactionMessage({ version }),
     (message) => setTransactionMessageFeePayer(payer, message),
     (message) => setTransactionMessageLifetimeUsingBlockhash(blockhash, message),
     (message) => appendTransactionMessageInstructions(instructions, message),
     compileTransaction,
   );
-  const wire = getBase64EncodedWireTransaction(transaction);
+}
+
+export async function unsignedTransaction(rpc: Rpc, payer: Address, instructions: Instruction[], version: 0 | 1) {
+  const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
+  const wire = getBase64EncodedWireTransaction(campaignTransaction(payer, instructions, version, blockhash));
   const { value } = await rpc.simulateTransaction(wire, {
     encoding: "base64", sigVerify: false, commitment: "confirmed",
   }).send();

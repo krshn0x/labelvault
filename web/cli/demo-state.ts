@@ -4,8 +4,9 @@ import { fileURLToPath } from "node:url";
 
 // Public record of the two-session devnet demo. It holds addresses, synthetic task text,
 // signatures and verification results only. Keypairs stay in LABELVAULT_IDENTITY_DIR.
-export type DemoSubmission = { taskIndex: number; submission: string; answer: string; settlesAfter: string };
+export type DemoSubmission = { taskIndex: number; submission: string; answer: string; settlesAfter: string | null };
 export type DemoTransaction = { session: 1 | 2; label: string; signature: string; at: string };
+export type SeedCheckpoint = { campaignId: string; drafts: Record<string, { id: string; fingerprint: string }> };
 export type DemoState = {
   version: 1;
   network: "devnet";
@@ -19,6 +20,7 @@ export type DemoState = {
   mint: string;
   identities: { trainer: string; reviewers: string[] };
   site: string | null;
+  pendingSeed?: SeedCheckpoint;
   campaign: null | { address: string; campaignId: string; taskCount: number; escrow: string; submissions: DemoSubmission[] };
   transactions: DemoTransaction[];
   finish: null | Record<string, unknown>;
@@ -28,6 +30,20 @@ export class DemoStateError extends Error {}
 
 export const demoStatePath = (override = process.env.LABELVAULT_DEMO_STATE) =>
   override ? resolve(override) : fileURLToPath(new URL("../../.demo/devnet.json", import.meta.url));
+
+/** SQLite releases this process lock even if the CLI is killed between transactions. */
+export async function lockDemoState(path: string) {
+  await mkdir(dirname(path), { recursive: true });
+  const { DatabaseSync } = await import("node:sqlite");
+  const lock = new DatabaseSync(path + ".lock");
+  try {
+    lock.exec("BEGIN IMMEDIATE");
+  } catch (error) {
+    lock.close();
+    throw new DemoStateError(`Cannot lock demo state at ${path}: ${String(error)}`);
+  }
+  process.once("exit", () => lock.close());
+}
 
 /** Rejects anything shaped like key material: a run of 32 or more small integers. */
 export function assertPublic(value: unknown, path = "state"): void {

@@ -1,0 +1,76 @@
+# LabelVault
+
+LabelVault lets teams fund data labeling tasks in Solana escrow. Trainers submit answers, independent reviewers vote, and accepted submissions can settle after the campaign owner's approval window. The owner exports settled labels as JSONL. The workflow draws inspiration from [ZONEM AI](https://www.zonem.xyz/).
+
+**Devnet program ID** `5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn` · [Program on Solana Explorer](https://explorer.solana.com/address/5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn?cluster=devnet)
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [`programs/labelvault/`](programs/labelvault/) | Anchor program and escrow rules |
+| [`web/`](web/) | Homepage, wallet workspace, Cloudflare Worker API, and D1 migrations |
+| [`web/cli/`](web/cli/) | Local tests, deployment checks, and the devnet demo |
+| [`docs/testing.md`](docs/testing.md) | Reproducible tests and hosted demo instructions |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U["Organization, trainer, or reviewer"] --> W["LabelVault web app"]
+    W --> S["Wallet Standard signer"]
+    S --> P["Solana devnet · Anchor program"]
+    W --> A["Cloudflare Worker · /api/vault"]
+    A --> D["D1 · sessions, prompts, answers, notes"]
+    A -->|Read finalized accounts| P
+    P --> E["SPL token escrow"]
+```
+
+The program stores campaign terms, submissions, reviewer votes, and content fingerprints. The Worker checks finalized accounts before publishing matching content from D1. The campaign owner receives an answer preview after acceptance and the complete answer after settlement. JSONL exports include the task index, prompt, answer, submission address, and fingerprint.
+
+```mermaid
+flowchart LR
+    F["Fund campaign"] --> T["Submit answer"]
+    T --> R{"Reviewer votes"}
+    R -->|Split vote| B["Third vote"]
+    B --> R
+    R -->|Reject| RR["Rejected by reviewers"]
+    R -->|Accept| A["Owner approval window"]
+    A -->|Reject with reason| O["Rejected by owner"]
+    A -->|Window expires| S["Settle trainer and protocol payouts"]
+    S --> X["Export settled labels"]
+```
+
+Matching reviewers can claim their fees once the review verdict is established. Closing a campaign releases funds for unsubmitted tasks. Funds owed on submitted tasks stay reserved.
+
+## Program specification
+
+| Instruction | Purpose |
+| --- | --- |
+| Initialize config | Set the permanent admin, payout destinations, shares, and approval window. The demo uses 40/30/15/15 and 72 hours. |
+| Approve reviewer | Let the admin register a reviewer wallet. |
+| Create campaign | Lock the full budget for the selected classic SPL mint and task count. |
+| Submit answer | Record one trainer and answer fingerprint for a task. |
+| Submit review | Record a review vote, rating, and note fingerprint. Two matching votes decide the review. |
+| Reject submission | Let the owner reject an accepted submission within the approval window. |
+| Settle submission | Pay the trainer, treasury, and buyback wallets for an eligible acceptance. |
+| Claim review fee | Pay an eligible matching reviewer once. |
+| Close campaign | Stop new submissions and release funds for unsubmitted tasks. |
+| Withdraw released | Let the owner withdraw released funds. |
+
+## Run and verify
+
+Run `npm ci` and `npm run dev` in `web/` with Node.js 22.13 or newer to preview the homepage. Its sample task and budget calculator use example data and run without a wallet.
+
+Follow the [testing guide](docs/testing.md) for the offline program rehearsal and the Worker integration test. See the [deployment runbook](web/DEPLOY-CLOUDFLARE.md) for the hosted devnet setup and the two-session demo.
+
+### Devnet test evidence
+
+The program is deployed to devnet. The full lifecycle screenshot is pending protocol initialization and a finalized settlement run. The testing guide documents the verified offline rehearsal.
+
+## Demo Day walkthrough
+
+1. **0:00–0:30** — Open the landing page and show the problem: teams need funded tasks, independent review, and a clear payout record.
+2. **0:30–2:30** — In the workspace, show a CSV import and budget quote. Open a prepared campaign and show an accepted label and a second label that went through a tiebreak and owner rejection.
+3. **2:30–3:30** — Show the settled-label export and the passing devnet test output, including the program ID and Explorer receipts.
+4. **3:30–4:00** — Use the architecture diagram to show where answers and votes live, then close with the GitHub repository.

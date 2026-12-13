@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
-import { createNoopSigner, getAddressEncoder, type Address, type Instruction } from "@solana/kit";
+import { createNoopSigner, getAddressEncoder, isSignature, signature, type Address, type Instruction } from "@solana/kit";
 import { fetchMaybeToken, getMintDecoder, getMintSize, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { challenges, content, reviewerRequests, sessions } from "@/db/schema";
 import {
-  APPROVAL_WINDOW, DEVNET_RPC, asAddress, ata, campaignPda, chain, configPda, encoder, ensureAta,
+  APPROVAL_WINDOW, asAddress, ata, campaignPda, chain, configPda, encoder, ensureAta,
   fromBase64, hashText, hex, reviewPda, reviewerPda, rpcFor, submissionPda, unhex, unsignedTransaction, type Rpc,
 } from "@/shared/chain";
 import { NetworkError, isLoopbackUrl, verifyDevnetRpc } from "@/shared/network";
@@ -46,6 +46,7 @@ const requestSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("challenge"), wallet: walletAddress }),
   z.object({ op: z.literal("signIn"), id: draftId, signature: z.string().min(80).max(100) }),
   z.object({ op: z.literal("signOut") }),
+  z.object({ op: z.literal("transactionStatus"), signature: z.string().refine(isSignature) }),
   z.object({ op: z.literal("previewCampaign"), payload: z.union([importedCampaign, campaignPayload]) }),
   z.object({ op: z.literal("stage"), payload: z.union([importedCampaign, payload]) }),
   z.object({ op: z.literal("publish"), id: draftId }),
@@ -130,14 +131,16 @@ function ownerOnly(campaign: Campaign, wallet: Address) {
 }
 // The frontend only signs on solana:devnet, so a non-loopback RPC must report the devnet genesis hash.
 // Loopback is exempt for the local Surfpool checks; a deployed Worker cannot reach it.
-let devnetVerified: Promise<void> | null = null;
+let verifiedRpcUrl: string | undefined;
 async function needsRpc() {
-  const url = env.SOLANA_RPC_URL || DEVNET_RPC;
+  const url = env.SOLANA_RPC_URL;
+  if (!url) throw new RequestError(503, "The Solana RPC binding is missing");
   const rpc = rpcFor(url);
-  if (isLoopbackUrl(url)) return rpc;
-  devnetVerified ??= verifyDevnetRpc(rpc).catch(error => { devnetVerified = null; throw error; });
-  try { await devnetVerified; }
-  catch (error) {
+  if (isLoopbackUrl(url) || verifiedRpcUrl === url) return rpc;
+  try {
+    await verifyDevnetRpc(rpc);
+    verifiedRpcUrl = url;
+  } catch (error) {
     if (!(error instanceof NetworkError)) throw error;
     console.error("Solana RPC network mismatch", error.message);
     throw new RequestError(503, "The API is not connected to Solana devnet");
@@ -524,6 +527,10 @@ Expiration Time: ${new Date(expires).toISOString()}`;
       return response({}, 200, { "Set-Cookie": cookie(request, "", 0) });
     }
     const rpc = await needsRpc();
+    if (input.op === "transactionStatus") {
+      const { value: [status] } = await rpc.getSignatureStatuses([signature(input.signature)], { searchTransactionHistory: true }).send();
+      return response({ status: status?.err ? "failed" : status?.confirmationStatus === "finalized" ? "finalized" : "pending" });
+    }
     const ledger = chain(rpc);
     if (input.op === "previewCampaign") {
       const campaign = input.payload.dataset ? normalizeCampaign({ ...input.payload, dataset: input.payload.dataset }) : input.payload;

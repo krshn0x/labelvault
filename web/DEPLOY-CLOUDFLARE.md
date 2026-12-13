@@ -49,7 +49,7 @@ Copy the `database_id` it prints. If Wrangler offers to update a config file, de
 
 ```sh
 export LABELVAULT_DEPLOY=cloudflare
-export LABELVAULT_D1_DATABASE_ID=<database_id from step 2>
+export LABELVAULT_D1_DATABASE_ID="your-d1-database-id"
 export LABELVAULT_MINT=GJR36giGvHx5XjK5Kj3bTR7uP1KK8Hw3EtdrG79fkmtf
 npm run build
 LABELVAULT_IDENTITY_DIR=~/.config/labelvault/devnet npm run check:deploy
@@ -91,7 +91,8 @@ npx wrangler secret list --name labelvault-devnet
 ## 7. Verify the deployment
 
 ```sh
-LABELVAULT_SITE=https://labelvault-devnet.<subdomain>.workers.dev npm run check:deploy
+LABELVAULT_SITE="https://labelvault-devnet.your-subdomain.workers.dev" \
+  LABELVAULT_IDENTITY_DIR=~/.config/labelvault/devnet npm run check:deploy
 ```
 
 Every line must be `PASS`:
@@ -102,7 +103,7 @@ Every line must be `PASS`:
 | deployed program | The API serves program `5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn` |
 | deployed LABELVAULT_MINT matches build | The UI default and the CLI use the same mint |
 | wallet sign-in and D1 | Sign-In-with-Solana, the `__Host-` session cookie, and the migrated tables all work (a throwaway in-memory wallet signs a message only) |
-| SOLANA_RPC_URL secret reaches Solana devnet | The secret is set, the provider accepts Worker traffic, and its genesis hash is devnet's |
+| Authenticated Worker RPC read succeeds | The Worker can read devnet using its configured RPC binding. Confirm the secret name independently with Wrangler. |
 | protocol config | Reports `not initialized yet` until the approved initialization runs |
 
 If the RPC check fails, run `npx wrangler tail labelvault-devnet` in another terminal and repeat the check. The log line `Solana RPC network mismatch` means the URL is not devnet. `Vault read failed … 8100002` (an HTTP error) usually means a wrong key or a provider that blocks Workers. The secret's value never appears in either message.
@@ -115,14 +116,20 @@ Rebuild with the same three variables and run `npx wrangler deploy --config dist
 
 ## Before initializing the protocol (manual confirmation)
 
-The deploy does not initialize anything. `initialize_config` is permanent and permissionless: whoever signs it first becomes admin, and the treasury and buyback wallets can never be changed. Confirm each item below before approving the session-1 seed.
+Cloudflare deployment and on-chain initialization are separate steps. `initialize_config` is permanent and permissionless: whoever signs it first becomes admin, and the treasury and buyback wallets can never be changed. Confirm each item below before approving the session-1 seed.
 
 | Item | Current value | What to confirm |
 | --- | --- | --- |
-| Admin and campaign owner | `HvG242XHR2QFBai1vwJDPBNuW64ssp43LhFJgV9dn5pg` (`~/.config/solana/id.json`, the default for `LABELVAULT_KEYPAIR` and `Anchor.toml`'s wallet) | That you control this key and intend it to be the permanent admin. Nothing in the repository names an intended admin. |
-| Program upgrade authority | `DsDDDEA5Q9mnJSj2HB51Pc1UCEDrmGGbCc2CdaQYJmmJ` | Who holds it. It is not in this machine's Solana config, and it can replace the program at any time. The deployed program is byte-identical to this source (SHA-256 `941a1fa3…f9a7`). |
+| Admin and campaign owner | `HvG242XHR2QFBai1vwJDPBNuW64ssp43LhFJgV9dn5pg` (proposed admin) | That you control this key and intend it to be the permanent admin. Nothing in the repository names an intended admin. |
+| Program upgrade authority | `DsDDDEA5Q9mnJSj2HB51Pc1UCEDrmGGbCc2CdaQYJmmJ` | Verify who controls this key. The upgrade authority can replace the deployed program. The verified binary has SHA-256 `941a1fa30caa08b45532487497d03e265703357eac483b5d7cd4d3a3d8b3f9a7`. |
 | Treasury | Generated `5jrnymU5omm411xjUv88R1ribR25peXzBC5ZCBES8rDo`, or a wallet of your choice | The exact address to pass as `LABELVAULT_TREASURY` |
 | Buyback | Generated `Bw5Mcme8YMPTtFtyvvS6yUdqAmxdWCjTvgC6mC7NBChV`, or a wallet of your choice | The exact address to pass as `LABELVAULT_BUYBACK` |
 | Config account | `7AyBzaYkXh27X4NmJBnDENBpiw8TfrgVFPvwJAGsopoD` must not exist | `solana account 7AyBzaYkXh27X4NmJBnDENBpiw8TfrgVFPvwJAGsopoD --url devnet` reports `AccountNotFound` immediately before initializing |
 
 After initialization, check that the on-chain admin, treasury and buyback equal the values above. If anyone else initialized first, this program ID cannot be used for the demo.
+
+## Recover an interrupted demo
+
+Rerun `npm run seed:devnet` with the original identity directory, payer, site, and demo state file. Session 1 saves the campaign ID before setup and each hosted draft before its transaction. It checks existing campaign, submission, and review accounts and retries outstanding publication. Keep the original state file until the demo finishes. A partial state file from an older release can lack the campaign ID. Reconcile its transaction history before funding another campaign.
+
+The hosted demo imports a CSV, sends one answer through two approvals and sends a second through a split vote, a third review, and owner rejection. After the accepted answer's approval window, run `npm run finish:devnet` with the same settings. The CLI verifies Worker-built transaction instructions against the local program client before signing.

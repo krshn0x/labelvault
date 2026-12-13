@@ -1,6 +1,10 @@
-# LabelVault
+# <img src="web/public/vault.svg" width="36" alt=""> LabelVault
 
-LabelVault lets teams fund data labeling tasks in Solana escrow. Trainers submit answers, independent reviewers vote, and accepted submissions can settle after the campaign owner's approval window. The owner exports settled labels as JSONL. The workflow draws inspiration from [ZONEM AI](https://www.zonem.xyz/).
+LabelVault helps AI teams build training datasets from human judgments. A team can ask trainers to classify customer sentiment, categorize support tickets, or compare model responses. Each campaign starts with a set of text prompts and a reward per task. The team deposits the budget into Solana escrow before trainers submit work.
+
+Independent reviewers vote on each answer. Two matching votes decide the verdict, with a third reviewer breaking ties. After the approval window, settlement pays the trainer and makes the full answer available to the campaign owner. Each JSONL export pairs the original prompt and answer with a submission address and a fingerprint that the team can compare with the on-chain record.
+
+The workflow draws inspiration from [ZONEM AI](https://www.zonem.xyz/).
 
 **Devnet program ID** `5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn` · [Program on Solana Explorer](https://explorer.solana.com/address/5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn?cluster=devnet)
 
@@ -60,7 +64,7 @@ Matching reviewers can claim their fees once the review verdict is established. 
 
 ## Run and verify
 
-Run `npm ci` and `npm run dev` in `web/` with Node.js 22.13 or newer to preview the homepage. Its sample task and budget calculator use example data and run without a wallet.
+Run `npm ci` and `npm run dev` in `web/` with Node.js 22.13 or newer to preview the homepage. You can browse screenshots of the three workspaces and estimate an escrow budget without connecting a wallet.
 
 Follow the [testing guide](docs/testing.md) for the offline program rehearsal and the Worker integration test. See the [deployment runbook](web/DEPLOY-CLOUDFLARE.md) for the hosted devnet setup and the two-session demo.
 

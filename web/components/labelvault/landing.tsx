@@ -1,7 +1,8 @@
+import Image from "next/image";
 import { useState } from "react";
 import {
-  ArrowRight, ArrowUpRight, Check, ChevronDown, CirclePlay, ClipboardCheck, Clock3, Database,
-  FileCheck2, Fingerprint, Layers3, LockKeyhole, MessageSquareText, RotateCcw, ShieldCheck, Wallet,
+  ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardCheck, Database,
+  FileJson, Fingerprint, Layers3, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, ZoomIn,
 } from "lucide-react";
 import { MAX_TASKS } from "@/shared/dataset";
 import { campaignFunding } from "@/shared/funding";
@@ -10,16 +11,50 @@ import { formatScaledUnits, type WorkspaceSeat } from "./types";
 type Enter = (seat: WorkspaceSeat, create?: boolean) => void;
 
 const roles = [
-  { seat: "My campaigns", name: "Organizations", title: "Build a dataset", icon: Database, action: "Create a campaign",
-    steps: ["Import CSV or JSONL, or type your prompts.", "Set a reward and fund every task upfront.", "Check accepted work during the approval window.", "Export settled answers with their fingerprints."] },
-  { seat: "Campaigns", name: "Trainers", title: "Label a task", icon: Layers3, action: "Find tasks",
-    steps: ["Browse campaigns with funds in escrow.", "Read the prompt and write your answer.", "Sign the submission with your wallet.", "Track the verdict and your reward through settlement."] },
-  { seat: "Review desk", name: "Reviewers", title: "Check the work", icon: ClipboardCheck, action: "Open review desk",
-    steps: ["Request reviewer access from the admin.", "Read the prompt alongside the answer.", "Vote, give a rating from 1 to 5 and explain it.", "Claim a fee when your vote matches the verdict."] },
-] satisfies { seat: WorkspaceSeat; name: string; title: string; steps: string[]; action: string; icon: typeof Database }[];
+  {
+    id: "organizations",
+    seat: "My campaigns",
+    icon: Database,
+    title: "Fund a dataset in one transaction.",
+    description: "Upload a CSV or JSONL file and set the reward per task. Check the full escrow deposit and fee breakdown before you sign.",
+    detail: "Track submissions as they arrive, then export settled answers with their on-chain fingerprints.",
+    action: "Create a campaign",
+    screenshot: "funding",
+    width: 1114,
+    height: 788,
+    alt: "Deposit review for 10 tasks showing the trainer reward, reviewer fee, treasury and buyback amounts.",
+  },
+  {
+    id: "trainers",
+    seat: "Campaigns",
+    icon: Layers3,
+    title: "Turn feedback into training data.",
+    description: "Browse funded tasks and choose a prompt. Write your label and explain which words in the original text support your decision.",
+    detail: "Sign your answer and follow the review. When the answer settles, your wallet receives the reward.",
+    action: "Find tasks",
+    screenshot: "labeling",
+    width: 1124,
+    height: 886,
+    alt: "An open task with a customer review and a trainer’s positive sentiment label and explanation.",
+  },
+  {
+    id: "reviewers",
+    seat: "Review desk",
+    icon: ClipboardCheck,
+    title: "Review the work behind each label.",
+    description: "Compare the prompt with the trainer’s answer. Approve or reject the work, rate it from 1 to 5, and leave a note explaining your judgment.",
+    detail: "Request reviewer access with your wallet. Once an admin approves you, the review queue shows eligible submissions from other trainers.",
+    action: "Open review desk",
+    screenshot: "review",
+    width: 1124,
+    height: 1430,
+    alt: "Review desk showing the original prompt, the trainer’s answer, an approval, a rating of five out of five and a review note.",
+  },
+] as const;
 
 const questions = [
-  ["Do I need a wallet to try LabelVault?", "You can try the example and estimate a budget here without signing anything. To open the workspace, connect a Solana wallet and sign a one-time message. Funding, submissions and votes each require a separate transaction."],
+  ["What kinds of data can I label?", "LabelVault supports text prompts and written answers. You can ask trainers to classify a product review, route a support ticket to the right team, or compare two replies and explain which one better answers a question."],
+  ["Do I need a wallet to try LabelVault?", "You can browse the workspace screenshots and estimate a budget here without signing anything. To open the workspace, connect a Solana wallet and sign a one-time message. Funding, submissions and votes each require a separate transaction."],
   ["What can I upload?", "Add up to " + MAX_TASKS + " text prompts per campaign. Use a CSV column named prompt, a prompt field on each JSONL line, or paste one prompt per line. The import screen points out rows that need fixing."],
   ["What if the reviewers disagree?", "A third reviewer breaks the tie. Two matching votes decide whether the answer passes. Trainers cannot review their own submissions. Only the two reviewers who match the verdict can claim fees, even when they reject an answer."],
   ["Can an owner reject an accepted answer?", "Yes. The owner can preview the answer and reject it with a reason before the window closes. The demo uses 72 hours from acceptance. After that, anyone can submit the settlement transaction for an eligible answer. The owner can then export the full answer."],
@@ -38,90 +73,104 @@ function tokens(value: bigint) {
 function CampaignPreview() {
   return <div className="lv-preview-stage">
     <section className="lv-preview" aria-label="Example campaign">
-      <div className="lv-preview-top"><span><Database size={15} /> EXAMPLE CAMPAIGN</span><span className="lv-preview-funded"><i /> Funded</span></div>
+      <div className="lv-preview-top">
+        <span><Layers3 size={16} /> Example campaign</span>
+        <span className="lv-preview-funded"><i /> Funded</span>
+      </div>
       <div className="lv-preview-body">
         <h2>Product review sentiment</h2>
-        <p>Classify customer feedback as positive, neutral or negative.</p>
-        <div className="lv-preview-metrics">
-          <div><span>Escrow deposit</span><strong>{tokens(sample.totalDeposit)} <small>TEST</small></strong></div>
-          <div><span>Trainer reward</span><strong>{tokens(unit)} <small>TEST / task</small></strong></div>
+        <p>Text classification · 10 tasks</p>
+        <div className="lv-preview-progress">
+          <div className="lv-donut">
+            <strong>60%</strong>
+            <span>Submitted</span>
+          </div>
+          <dl>
+            <div><dt>Settled</dt><dd>4</dd></div>
+            <div><dt>In approval window</dt><dd>2</dd></div>
+            <div><dt>Open tasks</dt><dd>4</dd></div>
+          </dl>
         </div>
-        <div className="lv-preview-count"><span>Task progress</span><strong>6 of 10 submitted</strong></div>
-        <div className="lv-preview-progress" aria-hidden="true">{Array.from({ length: 10 }, (_, i) => <i key={i} />)}</div>
-        <div className="lv-preview-key"><span>4 settled</span><span>2 accepted</span><span>4 open</span></div>
-        <div className="lv-preview-checks">
-          <div><ShieldCheck size={15} /><span>Task 06</span><strong>2 approvals</strong></div>
-          <div><Clock3 size={15} /><span>Owner review</span><strong>41h 20m left</strong></div>
+        <div className="lv-preview-metrics">
+          <div><span><LockKeyhole size={14} /> Initial deposit</span><strong>{tokens(sample.totalDeposit)} <small>TEST</small></strong></div>
+          <div><span><Wallet size={14} /> Trainer reward</span><strong>{tokens(unit)} <small>TEST / task</small></strong></div>
         </div>
       </div>
     </section>
+    <div className="lv-preview-payment">
+      <span><Check size={19} strokeWidth={3} /></span>
+      <div><strong>Reward sent</strong><small>Task 04 · Settled</small></div>
+      <b>+{tokens(unit)} TEST</b>
+    </div>
   </div>;
 }
 
-const stages = [
-  ["Label the feedback", "Choose the sentiment that best describes the customer’s experience."],
-  ["Compare the votes", "Two independent reviewers check the label. If they disagree, a third decides."],
-  ["Follow the funds", "See what the trainer earns, what reviewers can claim and what the owner gets back."],
-];
-const labels = ["Positive", "Neutral", "Negative"] as const;
-const feedback = "The replacement arrived a day early and works perfectly. I’d happily buy it again.";
+function CampaignFacts() {
+  return <dl className="lv-facts" aria-label="Demo campaign rules">
+    <div><dt>Prompts per campaign</dt><dd>Up to {MAX_TASKS}</dd></div>
+    <div><dt>Reviewers must agree</dt><dd>2 of 3</dd></div>
+    <div><dt>Owner approval window</dt><dd>72 hours</dd></div>
+    <div><dt>Settled label export</dt><dd>JSONL <FileJson size={22} /></dd></div>
+  </dl>;
+}
 
-function Walkthrough() {
-  const [step, setStep] = useState(0);
-  const [choice, setChoice] = useState<typeof labels[number]>("Positive");
-  const accepted = choice === "Positive";
-  const fees = 2n * sample.reviewFee;
-  const settlement = accepted ? sample.trainerReward + sample.treasuryShare + sample.buybackShare : 0n;
-  return <section className="lv-tour lv-home-section" id="workflow" aria-labelledby="tour-title">
+function About() {
+  return <section className="lv-about lv-home-section" id="about" aria-labelledby="about-title">
     <div>
-      <span className="lv-overline"><CirclePlay size={16} /> Interactive example</span>
-      <h2 id="tour-title">Try one task.</h2>
-      <p className="lv-lead">Follow a single product review from a customer’s words to a training label. No wallet required.</p>
-      <div className="lv-tour-steps" role="group" aria-label="Example stages">
-        {stages.map(([title, copy], i) => <button key={title} onClick={() => setStep(i)} aria-pressed={step === i} aria-controls="example-panel">
-          <span>0{i + 1}</span><span><strong>{title}</strong><small>{copy}</small></span>
-        </button>)}
-      </div>
+      <span className="lv-overline"><Tags size={16} /> About LabelVault</span>
+      <h2 id="about-title">How a customer review becomes training data.</h2>
+      <p className="lv-lead">A shopper writes, “The replacement arrived a day early and works perfectly.” To teach a model how to recognize sentiment, an AI team needs a person to interpret that feedback and someone else to check the result.</p>
+      <p className="lv-lead">LabelVault connects the team, trainers and reviewers in one campaign. A Solana program holds the budget before anyone starts work.</p>
     </div>
-    <div className="lv-demo-stage">
-      <div className="lv-demo-panel" id="example-panel">
-        <div className="lv-demo-bar"><span><Layers3 size={16} /> Sentiment · Task 06</span><span>Simulation</span></div>
-        <div className="lv-demo-body" aria-live="polite">
-          {step === 0 ? <>
-            <span className="lv-overline"><MessageSquareText size={15} /> Customer review</span>
-            <blockquote>“{feedback}”</blockquote>
-            <fieldset>
-              <legend>How does the customer feel?</legend>
-              <div className="lv-sentiment">{labels.map(label => <label key={label}>
-                <input type="radio" name="sentiment" checked={choice === label} onChange={() => setChoice(label)} />{label}
-              </label>)}</div>
-            </fieldset>
-          </> : step === 1 ? <>
-            <span className="lv-overline">Your label · {choice}</span>
-            <h3>{accepted ? "Both reviewers approve." : "Both reviewers reject."}</h3>
-            <div className="lv-votes">
-              <p><strong>Reviewer 01 · {accepted ? "5/5" : "2/5"}</strong>The customer praises the early delivery and the replacement.</p>
-              <p><strong>Reviewer 02 · {accepted ? "5/5" : "1/5"}</strong>“I’d happily buy it again” signals positive sentiment.</p>
-            </div>
-          </> : <>
-            <span className="lv-overline"><FileCheck2 size={16} /> {accepted ? "Settled after 72 hours" : "Rejected at review"}</span>
-            <h3>{accepted ? "Ready for export." : "Excluded from export."}</h3>
-            <dl className="lv-receipt">
-              <div><dt>Trainer</dt><dd>{tokens(accepted ? unit : 0n)} TEST</dd></div>
-              <div><dt>Two matching reviewers</dt><dd>{tokens(fees)} TEST</dd></div>
-              <div><dt>Treasury + buyback</dt><dd>{tokens(accepted ? sample.treasuryShare + sample.buybackShare : 0n)} TEST</dd></div>
-              <div><dt>Released to owner</dt><dd>{tokens(sample.pricePerTask - settlement - fees)} TEST</dd></div>
-            </dl>
-          </>}
+    <ol className="lv-label-path">
+      <li>
+        <span><MessageSquareText size={20} /></span>
+        <div>
+          <h3>A trainer explains the label</h3>
+          <p>The trainer chooses “positive” and points to the early delivery and the working replacement. Their wallet signs the submission.</p>
         </div>
-        <div className="lv-demo-actions">
-          <span>{step === 0 ? "1.00 TEST reward" : step === 1 ? "2 matching votes" : "2.50 TEST deposit"}</span>
-          <button className="button primary" onClick={() => setStep((step + 1) % stages.length)}>
-            {["See review", "See payout", "Try again"][step]}{step === 2 ? <RotateCcw size={15} /> : <ArrowRight size={15} />}
+      </li>
+      <li>
+        <span><ShieldCheck size={20} /></span>
+        <div>
+          <h3>Reviewers decide independently</h3>
+          <p>Two matching votes decide the verdict. If the first two reviewers disagree, a third breaks the tie. The two who agree can each claim a fee.</p>
+        </div>
+      </li>
+      <li>
+        <span><Fingerprint size={20} /></span>
+        <div>
+          <h3>The team gets a traceable record</h3>
+          <p>The owner has 72 hours to reject an accepted answer with a reason. Once the window closes, settlement pays the trainer and unlocks the full answer for export with its Solana address and fingerprint.</p>
+        </div>
+      </li>
+    </ol>
+  </section>;
+}
+
+function ProductTour({ onEnter }: { onEnter: Enter }) {
+  return <section id="workflow" className="lv-home-section" aria-label="Workspace screenshots">
+    {roles.map(({ id, seat, title, description, detail, icon: Icon, action, screenshot, alt, width, height }) => (
+      <article className="lv-tour lv-home-section" key={id} id={id} aria-labelledby={id + "-title"}>
+        <div className="lv-tour-copy">
+          <span className="lv-overline"><Icon size={16} /> For {id}</span>
+          <h2 id={id + "-title"}>{title}</h2>
+          <p className="lv-lead">{description}</p>
+          <p className="lv-lead">{detail}</p>
+          <button className="button primary" onClick={() => onEnter(seat, seat === "My campaigns")}>
+            {action} <ArrowRight size={16} />
           </button>
         </div>
-      </div>
-    </div>
+        <a className="lv-screen" href={`/tour/${screenshot}.png`} target="_blank" rel="noreferrer"
+          aria-label={`Open full-size screenshot for ${id} in a new tab`}>
+          <span className="lv-screen-caption">
+            <span><Icon size={16} /> {seat === "Campaigns" ? "Find work" : seat}</span>
+            <span>Example data <ZoomIn size={16} /></span>
+          </span>
+          <Image unoptimized src={`/tour/${screenshot}.png`} alt={alt} width={width} height={height} />
+        </a>
+      </article>
+    ))}
   </section>;
 }
 
@@ -139,7 +188,7 @@ function Pricing({ onEnter }: { onEnter: Enter }) {
     <div>
       <span className="lv-overline"><LockKeyhole size={15} /> Escrow calculator</span>
       <h2 id="price-title">Plan your budget.</h2>
-      <p className="lv-lead">Set the trainer reward and the number of tasks to see how much you’d lock in escrow. This example uses the demo split and TEST tokens.</p>
+      <p className="lv-lead">Choose a task count and reward to estimate the deposit using the demo’s TEST tokens.</p>
       <div className="lv-slider">
         <label htmlFor="task-count">Number of tasks <strong>{count}</strong></label>
         <input id="task-count" type="range" min={1} max={MAX_TASKS} value={count} onChange={e => setCount(e.target.valueAsNumber)} />
@@ -160,7 +209,7 @@ function Pricing({ onEnter }: { onEnter: Enter }) {
       <dl className="lv-receipt">
         {allocations.map(([name, bps, amount]) => <div key={name}><dt>{name} <span>{bps / 100}%</span></dt><dd>{tokens(amount)} TEST</dd></div>)}
       </dl>
-      <p>Each matching reviewer can claim {tokens(quote.reviewFee)} TEST. Two votes decide the verdict, so {tokens(quote.reviewFee)} TEST of the reserve returns to the owner per reviewed task.</p>
+      <p>Each matching reviewer can claim {tokens(quote.reviewFee)} TEST. The owner can withdraw the remaining {tokens(quote.reviewFee)} TEST from the reviewer reserve per task.</p>
       <button className="text-button" onClick={() => onEnter("My campaigns", true)}>Start a new campaign <ArrowUpRight size={16} /></button>
     </div>
   </section>;
@@ -169,40 +218,22 @@ function Pricing({ onEnter }: { onEnter: Enter }) {
 export function Landing({ onEnter }: { onEnter: Enter }) {
   return <>
     <section className="lv-hero">
-      <div className="lv-hero-grid" aria-hidden="true" />
       <div className="lv-hero-copy">
-        <div className="lv-hero-kicker"><i /> AI TRAINING DATA ON SOLANA</div>
-        <h1>Fund data labeling<br className="lv-desktop-break" /> with <em>Solana escrow.</em></h1>
-        <p>Turn raw text into reviewed training data. Fund tasks upfront, get two independent votes on each answer and pay trainers when the work settles.</p>
+        <div className="lv-hero-kicker"><span className="lv-solana-mark" aria-hidden="true"><i /><i /><i /></span> Solana Devnet</div>
+        <h1>Data labeling,<br /><em>paid on Solana.</em></h1>
+        <p>LabelVault helps AI teams turn raw text into reviewed training data. Fund tasks in escrow, pay trainers for settled answers, and export a dataset you can check against Solana.</p>
         <div className="actions lv-hero-actions">
-          <button className="button lv-lime" onClick={() => onEnter("My campaigns", true)}>Create a campaign <ArrowRight size={17} /></button>
-          <a className="button lv-ghost" href="#workflow"><CirclePlay size={17} /> Try a task</a>
+          <button className="button primary" onClick={() => onEnter("My campaigns", true)}>Create a campaign <ArrowRight size={17} /></button>
+          <button className="button outline" onClick={() => onEnter("Campaigns")}>Find tasks</button>
+          <a className="text-button" href="#workflow">Product tour <ArrowDown size={15} /></a>
         </div>
+        <div className="lv-hero-assurances"><span><LockKeyhole size={15} /> Funded upfront</span><span><ShieldCheck size={16} /> Independent review</span></div>
       </div>
       <CampaignPreview />
-      <div className="lv-hero-strip">
-        <span><LockKeyhole size={16} /> Fully funded tasks</span>
-        <span><ShieldCheck size={16} /> Two matching votes</span>
-        <span><Wallet size={16} /> Wallet payouts</span>
-        <span><Fingerprint size={16} /> Verifiable JSONL exports</span>
-      </div>
     </section>
-    <Walkthrough />
-    <section className="lv-roles lv-home-section" id="roles" aria-labelledby="roles-title">
-      <div className="lv-section-heading">
-        <div><span className="lv-overline"><Layers3 size={15} /> Workspace</span><h2 id="roles-title">Choose how you contribute</h2></div>
-        <p>Use the same wallet to switch roles. Reviewer access requires admin approval, and you can’t review your own work.</p>
-      </div>
-      <div className="lv-role-grid">
-        {roles.map(({ seat, name, title, steps, action, icon: Icon }) => <article className="lv-role" key={seat}>
-          <div className="lv-role-icon"><Icon size={21} /></div>
-          <span className="lv-role-name">For {name.toLowerCase()}</span>
-          <h3>{title}</h3>
-          <ul>{steps.map(text => <li key={text}><Check size={15} />{text}</li>)}</ul>
-          <button className="text-button" onClick={() => onEnter(seat, seat === "My campaigns")}>{action} <ArrowRight size={16} /></button>
-        </article>)}
-      </div>
-    </section>
+    <CampaignFacts />
+    <About />
+    <ProductTour onEnter={onEnter} />
     <Pricing onEnter={onEnter} />
     <section className="lv-faq lv-home-section" id="faq" aria-labelledby="faq-title">
       <div><span className="lv-overline"><MessageSquareText size={15} /> FAQ</span><h2 id="faq-title">Before you start</h2></div>

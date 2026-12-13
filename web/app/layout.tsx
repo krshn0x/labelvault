@@ -4,10 +4,10 @@ import { ThemeProvider } from "@/components/labelvault/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
-  title: "LabelVault — Escrowed Data Labelling on Solana",
+  title: "LabelVault — Human data labeling for AI on Solana",
   description:
-    "Fund data labelling campaigns into Solana escrow, evaluate trainer answers with multi-reviewer consensus, and settle verified payouts on-chain.",
-  icons: { icon: "/vault.svg" },
+    "Turn text into reviewed AI training data. Fund rewards in Solana escrow, collect independent votes on each answer, and export settled labels as JSONL.",
+  icons: { icon: "/favicon.svg" },
 };
 
 export default function RootLayout({

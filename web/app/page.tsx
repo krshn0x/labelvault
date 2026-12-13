@@ -1,10 +1,11 @@
 "use client";
 
 import Image from "next/image";
+import { useTheme } from "next-themes";
 import { getWallets } from "@wallet-standard/app";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleHelp,
-  Clock3, FileText, Fingerprint, Layers3, RefreshCw, ShieldCheck, Wallet, X, Database, ClipboardCheck, Settings2, Download, LockKeyhole, PanelTop } from "lucide-react";
+  Clock3, FileText, Fingerprint, Layers3, RefreshCw, ShieldCheck, Wallet, Sun, Moon, X, Database, ClipboardCheck, Settings2, Download, LockKeyhole, PanelTop } from "lucide-react";
 import { CampaignStatus, SubmissionStatus } from "@/shared/generated/types";
 import { Landing } from "@/components/labelvault/landing";
 import { CampaignForm } from "@/components/labelvault/campaign-form";
@@ -62,6 +63,14 @@ function Address({ value, label }: { value: string; label?: string }) {
 
 function value(event: FormEvent<HTMLFormElement>, name: string) {
   return String(new FormData(event.currentTarget).get(name) ?? "");
+}
+
+function ThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme();
+  return <button className="lv-theme" aria-label="Toggle light and dark mode"
+    onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
+    <Sun size={18} /><Moon size={18} />
+  </button>;
 }
 
 export default function Home() {
@@ -347,17 +356,24 @@ export default function Home() {
     <header className="header">
       <div className="header-inner">
         <button className="brand" onClick={() => navigate(landing)} aria-label="LabelVault home">
-          <Image unoptimized src="/vault.svg" alt="" width="36" height="36" /> <span>LabelVault</span>
+          <Image unoptimized src="/vault.svg" alt="" width="40" height="40" /> <span>LabelVault</span>
         </button>
         {!mode && <nav className="lv-public-nav" aria-label="Product">
-          <a href="#workflow">How it works</a><a href="#roles">Roles</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a>
+          <a href="#about">About</a>
+          <a href="#organizations">Organizations</a>
+          <a href="#trainers">Trainers</a>
+          <a href="#reviewers">Reviewers</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#faq">FAQ</a>
         </nav>}
-        <div className="header-controls"><span className="network"><i /> <span className="lv-solana">Solana </span>Devnet</span>
+        <div className="header-controls">
+          <ThemeToggle />
+          {mode && <span className="network"><i /> <span className="lv-solana">Solana </span>Devnet</span>}
           {mode && state?.wallet && <button className="button quiet wallet-id" onClick={() => void signOut()} aria-label={`Sign out of ${short(state.wallet)}`}><Wallet size={15} /> {short(state.wallet)} <X size={14} /></button>}
           {(!mode || !state?.wallet || !connected) && <button className="button primary" onClick={() => {
             if (!mode) enter("Campaigns");
             else setPicker(true);
-          }}><Wallet size={16} /> {mode ? "Connect wallet" : "Open app"}</button>}
+          }}>{mode ? <><Wallet size={16} /> Connect wallet</> : <>Open app <ArrowUpRight size={16} /></>}</button>}
         </div>
       </div>
     </header>
@@ -543,7 +559,8 @@ export default function Home() {
         </section>}
       </>}
       <footer className="footer">
-        <span><Image unoptimized src="/vault.svg" alt="" width="23" height="23" /> LabelVault</span>
+        <span><Image unoptimized src="/vault.svg" alt="" width="26" height="26" /> LabelVault</span>
+        {!mode && <span>Solana Devnet</span>}
         <div>{state?.program && <Address value={state.program} label="Program" />}{state?.mint && <Address value={state.mint} label="Demo mint" />}</div>
       </footer>
       </main>

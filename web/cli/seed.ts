@@ -48,7 +48,7 @@ const state: DemoState = previous ?? {
 state.pendingSeed ??= { campaignId: (BigInt(Date.now()) * 1_000n).toString(), drafts: {} };
 await writeState(statePath, state);
 
-// Treasury and buyback are permanent: prepare() refuses to initialize without both.
+// Treasury and buyback are explicit configuration choices: prepare() refuses to initialize without both.
 const f = await fixture(rpcUrl, payer, { owner: payer, caller: payer, trainer: ids.trainer,
   reviewers: [...ids.reviewers], mint: ids.mint, treasuryWallet: process.env.LABELVAULT_TREASURY,
   buybackWallet: process.env.LABELVAULT_BUYBACK, onTransaction: recorder(statePath, state, 1) });

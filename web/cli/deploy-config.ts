@@ -7,7 +7,7 @@ export const CLOUDFLARE_WORKER_NAME = "labelvault-devnet";
 export const CLOUDFLARE_D1_NAME = "labelvault-devnet";
 export const D1_BINDING = "DB";
 export const PLACEHOLDER_D1_ID = "00000000-0000-4000-8000-000000000000";
-export const EXPECTED_MIGRATIONS = ["0000_sour_eternals.sql", "0001_special_ulik.sql"];
+export const EXPECTED_MIGRATIONS = ["0000_sour_eternals.sql", "0001_special_ulik.sql", "0002_security_limits.sql"];
 export const PUBLIC_VARS = ["LABELVAULT_MINT"];
 export const SECRET_NAMES = ["SOLANA_RPC_URL"];
 

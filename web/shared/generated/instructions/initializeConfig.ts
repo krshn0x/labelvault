@@ -62,6 +62,9 @@ export type InitializeConfigInstruction<
   TProgram extends string = typeof LABELVAULT_PROGRAM_ADDRESS,
   TAccountAdmin extends string | AccountMeta<string> = string,
   TAccountConfig extends string | AccountMeta<string> = string,
+  TAccountProgram extends string | AccountMeta<string> =
+    "5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn",
+  TAccountProgramData extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
@@ -76,6 +79,12 @@ export type InitializeConfigInstruction<
       TAccountConfig extends string
         ? WritableAccount<TAccountConfig>
         : TAccountConfig,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
+      TAccountProgramData extends string
+        ? ReadonlyAccount<TAccountProgramData>
+        : TAccountProgramData,
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
@@ -146,11 +155,15 @@ export function getInitializeConfigInstructionDataCodec(): FixedSizeCodec<
 export type InitializeConfigAsyncInput<
   TAccountAdmin extends InstructionSignerInput = InstructionSignerInput,
   TAccountConfig extends InstructionAccountInput = InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
+  TAccountProgramData extends InstructionAccountInput = InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput =
     InstructionAccountInput,
 > = {
   admin: TAccountAdmin;
   config?: TAccountConfig;
+  program?: TAccountProgram;
+  programData: TAccountProgramData;
   systemProgram?: TAccountSystemProgram;
   trainerBps: InitializeConfigInstructionDataArgs["trainerBps"];
   reviewerBps: InitializeConfigInstructionDataArgs["reviewerBps"];
@@ -164,12 +177,16 @@ export type InitializeConfigAsyncInput<
 export async function getInitializeConfigInstructionAsync<
   TAccountAdmin extends InstructionSignerInput,
   TAccountConfig extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
+  TAccountProgramData extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof LABELVAULT_PROGRAM_ADDRESS,
 >(
   input: InitializeConfigAsyncInput<
     TAccountAdmin,
     TAccountConfig,
+    TAccountProgram,
+    TAccountProgramData,
     TAccountSystemProgram
   >,
   config?: {
@@ -185,6 +202,14 @@ export async function getInitializeConfigInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountConfig,
       InstructionAccountInputAddress<TAccountConfig>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgramData,
+      InstructionAccountInputAddress<TAccountProgramData>
     >,
     ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
@@ -207,6 +232,16 @@ export async function getInitializeConfigInstructionAsync<
   const originalAccounts = {
     admin: { value: input.admin ?? null, isSigner: true, isWritable: true },
     config: { value: input.config ?? null, isSigner: false, isWritable: true },
+    program: {
+      value: input.program ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    programData: {
+      value: input.programData ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
     systemProgram: {
       value: input.systemProgram ?? null,
       isSigner: false,
@@ -225,6 +260,10 @@ export async function getInitializeConfigInstructionAsync<
   if (!accounts.config.value) {
     accounts.config.value = await findConfigPda({ programAddress });
   }
+  if (!accounts.program.value) {
+    accounts.program.value =
+      "5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn" as Address<"5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn">;
+  }
   if (!accounts.systemProgram.value) {
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
@@ -234,6 +273,8 @@ export async function getInitializeConfigInstructionAsync<
     accounts: [
       getAccountMeta("admin", accounts.admin),
       getAccountMeta("config", accounts.config),
+      getAccountMeta("program", accounts.program),
+      getAccountMeta("programData", accounts.programData),
       getAccountMeta("systemProgram", accounts.systemProgram),
     ],
     data: getInitializeConfigInstructionDataEncoder().encode(
@@ -251,6 +292,14 @@ export async function getInitializeConfigInstructionAsync<
       InstructionAccountInputAddress<TAccountConfig>
     >,
     ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgramData,
+      InstructionAccountInputAddress<TAccountProgramData>
+    >,
+    ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
       InstructionAccountInputAddress<TAccountSystemProgram>
     >
@@ -260,11 +309,15 @@ export async function getInitializeConfigInstructionAsync<
 export type InitializeConfigInput<
   TAccountAdmin extends InstructionSignerInput = InstructionSignerInput,
   TAccountConfig extends InstructionAccountInput = InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput = InstructionAccountInput,
+  TAccountProgramData extends InstructionAccountInput = InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput =
     InstructionAccountInput,
 > = {
   admin: TAccountAdmin;
   config: TAccountConfig;
+  program?: TAccountProgram;
+  programData: TAccountProgramData;
   systemProgram?: TAccountSystemProgram;
   trainerBps: InitializeConfigInstructionDataArgs["trainerBps"];
   reviewerBps: InitializeConfigInstructionDataArgs["reviewerBps"];
@@ -278,12 +331,16 @@ export type InitializeConfigInput<
 export function getInitializeConfigInstruction<
   TAccountAdmin extends InstructionSignerInput,
   TAccountConfig extends InstructionAccountInput,
+  TAccountProgram extends InstructionAccountInput,
+  TAccountProgramData extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof LABELVAULT_PROGRAM_ADDRESS,
 >(
   input: InitializeConfigInput<
     TAccountAdmin,
     TAccountConfig,
+    TAccountProgram,
+    TAccountProgramData,
     TAccountSystemProgram
   >,
   config?: {
@@ -298,6 +355,14 @@ export function getInitializeConfigInstruction<
   ResolvedInstructionAccountMeta<
     TAccountConfig,
     InstructionAccountInputAddress<TAccountConfig>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountProgram,
+    InstructionAccountInputAddress<TAccountProgram>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountProgramData,
+    InstructionAccountInputAddress<TAccountProgramData>
   >,
   ResolvedInstructionAccountMeta<
     TAccountSystemProgram,
@@ -319,6 +384,16 @@ export function getInitializeConfigInstruction<
   const originalAccounts = {
     admin: { value: input.admin ?? null, isSigner: true, isWritable: true },
     config: { value: input.config ?? null, isSigner: false, isWritable: true },
+    program: {
+      value: input.program ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
+    programData: {
+      value: input.programData ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
     systemProgram: {
       value: input.systemProgram ?? null,
       isSigner: false,
@@ -334,6 +409,10 @@ export function getInitializeConfigInstruction<
   const args = { ...input };
 
   // Resolve default values.
+  if (!accounts.program.value) {
+    accounts.program.value =
+      "5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn" as Address<"5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn">;
+  }
   if (!accounts.systemProgram.value) {
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
@@ -343,6 +422,8 @@ export function getInitializeConfigInstruction<
     accounts: [
       getAccountMeta("admin", accounts.admin),
       getAccountMeta("config", accounts.config),
+      getAccountMeta("program", accounts.program),
+      getAccountMeta("programData", accounts.programData),
       getAccountMeta("systemProgram", accounts.systemProgram),
     ],
     data: getInitializeConfigInstructionDataEncoder().encode(
@@ -360,6 +441,14 @@ export function getInitializeConfigInstruction<
       InstructionAccountInputAddress<TAccountConfig>
     >,
     ResolvedInstructionAccountMeta<
+      TAccountProgram,
+      InstructionAccountInputAddress<TAccountProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgramData,
+      InstructionAccountInputAddress<TAccountProgramData>
+    >,
+    ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
       InstructionAccountInputAddress<TAccountSystemProgram>
     >
@@ -374,7 +463,9 @@ export type ParsedInitializeConfigInstruction<
   accounts: {
     admin: TAccountMetas[0];
     config: TAccountMetas[1];
-    systemProgram: TAccountMetas[2];
+    program: TAccountMetas[2];
+    programData: TAccountMetas[3];
+    systemProgram: TAccountMetas[4];
   };
   data: InitializeConfigInstructionData;
 };
@@ -387,12 +478,12 @@ export function parseInitializeConfigInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedInitializeConfigInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 3) {
+  if (instruction.accounts.length < 5) {
     throw new SolanaError(
       SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS,
       {
         actualAccountMetas: instruction.accounts.length,
-        expectedAccountMetas: 3,
+        expectedAccountMetas: 5,
       },
     );
   }
@@ -407,6 +498,8 @@ export function parseInitializeConfigInstruction<
     accounts: {
       admin: getNextAccount(),
       config: getNextAccount(),
+      program: getNextAccount(),
+      programData: getNextAccount(),
       systemProgram: getNextAccount(),
     },
     data: getInitializeConfigInstructionDataDecoder().decode(instruction.data),

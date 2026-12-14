@@ -7,11 +7,16 @@
  */
 
 export * from "./approveReviewer";
+export * from "./approveTrainer";
 export * from "./claimReviewFee";
 export * from "./closeCampaign";
 export * from "./createCampaign";
+export * from "./expireSubmission";
 export * from "./initializeConfig";
 export * from "./rejectSubmission";
+export * from "./revokeReviewer";
+export * from "./revokeTrainer";
+export * from "./rotateConfig";
 export * from "./settleSubmission";
 export * from "./submitAnswer";
 export * from "./submitReview";

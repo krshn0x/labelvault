@@ -30,6 +30,8 @@ assert.equal(await f.ledger.campaign(demo.campaign), null);
 assert.equal(await f.balance(demo.ownerToken), 30_000_000n);
 await tx(admin, "Pre-create campaign escrow ATA", [await ensureAta(admin, demo.campaign, f.mint)]);
 await tx(owner, "REQ-09 and REQ-13 fund ten tasks", [demo.create()]);
+await tx(caller, "FYEO-05 unauthorized trainer cannot occupy a task", [await demo.submit(0, caller)], { reject: "AccountNotInitialized" });
+await tx(owner, "Approve campaign trainer", [await demo.approveTrainer()]);
 const funded = await demo.data();
 assert.equal(funded.owner, owner.address);
 assert.equal(funded.mint, f.mint);
@@ -50,7 +52,7 @@ assert.equal(firstAnswer.trainer, trainer.address);
 assert.equal(firstAnswer.taskIndex, 3);
 assert.equal(firstAnswer.status, Status.AwaitingReview);
 assert.equal(hex(firstAnswer.answerHash), await hashText(`Synthetic answer ${id}/3`));
-await tx(caller, "REQ-16 duplicate submission", [await demo.submit(3, caller)], { reject: /already in use|TaskAlreadySubmitted/i });
+await tx(trainer, "REQ-16 duplicate submission", [await demo.submit(3)], { reject: /already in use|TaskAlreadySubmitted/i });
 assert.deepEqual((await demo.submissions())[3], firstAnswer);
 await tx(caller, "REQ-19 unapproved reviewer", [await demo.review(3, caller, true)], { reject: /AccountNotInitialized|NotApprovedReviewer/ });
 await tx(trainer, "REQ-20 self-review", [await demo.review(3, trainer, true)], { reject: "CannotReviewOwnWork" });
@@ -128,7 +130,7 @@ await tx(owner, "REQ-57 repeat withdrawal", [demo.withdraw()], { reject: "Nothin
 log({ checkpoint: "Finished ten-task fixture", refund: 22_750_000n, escrowBalance: 0n });
 
 const branches = await f.open(id + 1n, 5);
-await tx(owner, "Fund branch coverage campaign", [branches.create()]);
+await tx(owner, "Fund branch coverage campaign", [branches.create(), await branches.approveTrainer()]);
 for (let task = 0; task < 3; task++) await tx(trainer, `Submit branch task ${task}`, [await branches.submit(task)]);
 await tx(r1, "First approval for split verdict", [await branches.review(0, r1, true)]);
 await tx(r2, "REQ-26 split verdict stays undecided", [await branches.review(0, r2, false)]);
@@ -142,26 +144,28 @@ const rejected = (await branches.submissions())[0];
 assert(rejected);
 assert.equal(rejected.status, Status.RejectedByOrganization);
 assert.equal(hex(rejected.reasonHash), ownerReason);
-assert.equal((await branches.data()).released, 2_000_000n);
-await tx(r2, "REQ-47 disagreeing reviewer cannot claim", await branches.claim(0, r2), { reject: "NotMatchingReviewer" });
+assert.equal((await branches.data()).released, 2_500_000n);
+await tx(r2, "REQ-47 disagreeing reviewer cannot claim", await branches.claim(0, r2), { reject: "VerdictPending" });
 const matchedBefore = await f.balance(await f.tokenAddress(r3));
-await tx(r3, "REQ-50 matching reviewer paid despite owner rejection", await branches.claim(0, r3));
-assert.equal(await f.balance(await f.tokenAddress(r3)) - matchedBefore, FEE);
+await tx(r3, "FYEO-03 owner rejection prevents reviewer fee farming", await branches.claim(0, r3), { reject: "VerdictPending" });
+assert.equal(await f.balance(await f.tokenAddress(r3)) - matchedBefore, 0n);
 await tx(r1, "First rejecting review", [await branches.review(1, r1, false)]);
-await tx(r2, "REQ-29 second rejection releases 2,000,000", [await branches.review(1, r2, false)]);
+await tx(r2, "FYEO-03 rejection refunds the full task price", [await branches.review(1, r2, false)]);
 assert.equal((await branches.submissions())[1]?.status, Status.RejectedByReviewers);
-assert.equal((await branches.data()).released, 4_000_000n);
-await tx(r1, "Claim fee on reviewer-rejected submission", await branches.claim(1, r1));
-await tx(r2, "Claim second fee on reviewer-rejected submission", await branches.claim(1, r2));
+assert.equal((await branches.data()).released, 5_000_000n);
+await tx(r1, "Claim fee on reviewer-rejected submission", await branches.claim(1, r1), { reject: "VerdictPending" });
+await tx(r2, "Claim second fee on reviewer-rejected submission", await branches.claim(1, r2), { reject: "VerdictPending" });
 await tx(owner, "Direct deposit into escrow", [branches.surplus(123n)]);
 await tx(owner, "Close with three submissions and two unsubmitted tasks", [branches.close()]);
-assert.equal((await branches.data()).released, 9_000_000n);
+assert.equal((await branches.data()).released, 10_000_000n);
 await f.travel(rejected.windowEnd + 10n);
 await tx(caller, "REQ-40 rejection cannot settle after deadline", await branches.settle(0), { reject: "NotAccepted" });
-await tx(r1, "Closed campaign still pays owed reviewer fees", await branches.claim(0, r1));
-await tx(owner, "Withdraw released funds while an unfinished task stays promised", [branches.withdraw()]);
-assert.equal(await f.balance(branches.escrow), PRICE + 123n);
-log({ checkpoint: "Branch coverage", campaign: branches.campaign, awaitingReview: PRICE, unsolicitedSurplus: 123n });
+await tx(r1, "FYEO-13 rejected work cannot pay fees after close", await branches.claim(0, r1), { reject: "VerdictPending" });
+await tx(caller, "FYEO-04 expire an unreviewed task after close", [branches.expire(2)]);
+await tx(caller, "FYEO-04 cannot refund a task twice", [branches.expire(2)], { reject: "VerdictFinal" });
+await tx(owner, "Withdraw released funds after expiry", [branches.withdraw()]);
+assert.equal(await f.balance(branches.escrow), 123n);
+log({ checkpoint: "Branch coverage", campaign: branches.campaign, awaitingReview: 0n, unsolicitedSurplus: 123n });
 
 type ModelTask = { submitted: boolean; votes: [number, boolean][]; status: Status; claimed: Set<number>; released: bigint; paid: bigint };
 const matched = (task: ModelTask, approve: boolean) => approve === (task.status !== Status.RejectedByReviewers);
@@ -172,7 +176,7 @@ function choose(max: number) {
 }
 const actionCount = 72;
 const fuzz = await f.open(id + 2n, 5);
-await tx(owner, "Fund invariant campaign", [fuzz.create()]);
+await tx(owner, "Fund invariant campaign", [fuzz.create(), await fuzz.approveTrainer()]);
 const model: ModelTask[] = Array.from({ length: 5 }, () => ({
   submitted: false, votes: [], status: Status.AwaitingReview, claimed: new Set(), released: 0n, paid: 0n,
 }));
@@ -199,13 +203,13 @@ for (let step = 0; step < actionCount; step++) {
   if (action === 0 && !closed && !item.submitted) {
     await tx(trainer, "random submit", [await fuzz.submit(index)], quiet);
     item.submitted = true;
-  } else if (action < 3 && item.submitted && item.status === Status.AwaitingReview && !item.votes.some(([v]) => v === reviewer)) {
+  } else if (action < 3 && item.submitted && item.status === Status.AwaitingReview && !item.votes.some(([v]) => v === reviewer) && await f.clock() < (await fuzz.submissions())[index]!.windowEnd) {
     const approve = choose(2) === 1;
     await tx(signer, "random review", [await fuzz.review(index, signer, approve)], quiet);
     item.votes.push([reviewer, approve]);
     if (item.votes.filter(([, v]) => v === approve).length === 2) {
       item.status = approve ? Status.Accepted : Status.RejectedByReviewers;
-      item.released = PRICE - 2n * FEE - (approve ? PAYOUT : 0n);
+      item.released = approve ? PRICE - 2n * FEE - PAYOUT : PRICE;
       released += item.released;
     }
   } else if (action === 3 && item.status === Status.Accepted) {
@@ -213,8 +217,8 @@ for (let step = 0; step < actionCount; step++) {
     if (await f.clock() < end && choose(2) === 0) {
       await tx(owner, "random owner rejection", [await fuzz.reject(index)], quiet);
       item.status = Status.RejectedByOrganization;
-      item.released += PAYOUT;
-      released += PAYOUT;
+      item.released += PAYOUT + 2n * FEE;
+      released += PAYOUT + 2n * FEE;
     } else {
       if (await f.clock() < end) await f.travel(end + 5n);
       await tx(caller, "random settlement", await fuzz.settle(index), quiet);
@@ -227,7 +231,7 @@ for (let step = 0; step < actionCount; step++) {
     }
   } else if (action === 3 && item.status === Status.Settled) {
     await tx(caller, "random repeat settlement", await fuzz.settle(index), { ...quiet, reject: "AlreadySettled" });
-  } else if (action === 4 && item.status !== Status.AwaitingReview) {
+  } else if (action === 4 && item.status === Status.Settled) {
     const vote = item.votes.find(([v]) => v === reviewer);
     if (vote) {
       if (!matched(item, vote[1]) || item.claimed.has(reviewer)) {
@@ -270,7 +274,7 @@ for (let step = 0; step < actionCount; step++) {
     assert.equal(current[i]?.status ?? null, task.submitted ? task.status : null);
     if ((!task.submitted && !closed) || (task.submitted && task.status === Status.AwaitingReview)) promised += PRICE;
     if (task.status === Status.Accepted) promised += PAYOUT;
-    if (task.status !== Status.AwaitingReview) promised += BigInt(2 - task.claimed.size) * FEE;
+    if (task.status === Status.Accepted || task.status === Status.Settled) promised += BigInt(2 - task.claimed.size) * FEE;
   }
   assert(balance >= promised, `REQ-58 action ${step}`);
   assert.equal(balance - promised, surplus);

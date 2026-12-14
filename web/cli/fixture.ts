@@ -12,7 +12,7 @@ import {
 } from "@solana-program/token";
 import { getCreateAccountInstruction, getTransferSolInstruction } from "@solana-program/system";
 import {
-  APPROVAL_WINDOW, asAddress, ata, campaignPda, chain, configPda, ensureAta, fromBase64,
+  programDataPda, trainerAccessPda, APPROVAL_WINDOW, asAddress, ata, campaignPda, chain, configPda, ensureAta, fromBase64,
   hashText, reviewPda, reviewerPda, rpcFor, submissionPda, unhex, type Rpc,
 } from "../shared/chain";
 import * as ix from "../shared/generated";
@@ -56,6 +56,7 @@ export async function localTestPayer(url: string) {
     "Start a fresh Surfpool instance or set LABELVAULT_KEYPAIR to its existing local admin");
   const payer = await generateKeyPairSigner();
   await surfpoolRpc(url, "surfnet_setAccount", [payer.address, { lamports: 10_000_000_000 }]);
+  await surfpoolRpc(url, "surfnet_setProgramAuthority", [ix.LABELVAULT_PROGRAM_ADDRESS, payer.address]);
   return payer;
 }
 
@@ -135,7 +136,7 @@ export async function fixture(url: string, admin: KeyPairSigner, settings: {
     const previous = await ledger.config();
     // Throws before any transaction when a non-loopback config would get unconfirmed wallets.
     const wallets = previous ? null : initializationWallets(url, settings.treasuryWallet, settings.buybackWallet, settings.localRehearsal);
-    const base = { ...shares, treasuryWallet: wallets?.treasury ?? treasury.address, buybackWallet: wallets?.buyback ?? buyback.address };
+    const base = { ...shares, programData: await programDataPda(), treasuryWallet: wallets?.treasury ?? treasury.address, buybackWallet: wallets?.buyback ?? buyback.address };
     if (!previous) {
       if (testInvalidConfig) {
         const badSettings = [
@@ -151,7 +152,7 @@ export async function fixture(url: string, admin: KeyPairSigner, settings: {
           assert.equal(await ledger.config(), null);
         }
       }
-      await transact(admin, "Initialize immutable 72-hour configuration", [ix.getInitializeConfigInstruction(base)]);
+      await transact(admin, "Initialize reviewed 72-hour configuration", [ix.getInitializeConfigInstruction(base)]);
     } else {
       assert.equal(previous.admin, admin.address, "Existing configuration must belong to this payer");
       if (settings.treasuryWallet) assert.equal(previous.treasuryWallet, settings.treasuryWallet, "Existing treasury differs from LABELVAULT_TREASURY");
@@ -217,7 +218,7 @@ export async function fixture(url: string, admin: KeyPairSigner, settings: {
         trainerReward, taskCount, ...override });
     const keys = await Promise.all(Array.from({ length: count }, (_, i) => submissionPda(campaign, i)));
     const submit = async (index: number, signer = trainer, fingerprint?: Uint8Array) =>
-      ix.getSubmitAnswerInstruction({ trainer: signer, campaign, submission: await submissionPda(campaign, index),
+      ix.getSubmitAnswerInstruction({ trainer: signer, campaign, trainerAccess: await trainerAccessPda(campaign, signer.address), submission: await submissionPda(campaign, index),
         taskIndex: index, answerHash: fingerprint ?? unhex(await hashText(`Synthetic answer ${id}/${index}`)) });
     const review = async (index: number, signer: KeyPairSigner, approve: boolean, rating = 4, fingerprint?: Uint8Array) => {
       const submission = keys[index];
@@ -247,6 +248,10 @@ export async function fixture(url: string, admin: KeyPairSigner, settings: {
     ];
     return {
       campaign, escrow, ownerToken, keys, create, submit, review, reject, settle, claim,
+      approveTrainer: async (actor = owner, target = trainer.address) => ix.getApproveTrainerInstruction({
+        owner: actor, campaign, trainer: target, trainerAccess: await trainerAccessPda(campaign, target),
+      }),
+      expire: (index: number, actor = caller) => ix.getExpireSubmissionInstruction({ caller: actor, campaign, submission: keys[index] }),
       close: (signer = owner) => ix.getCloseCampaignInstruction({ owner: signer, campaign }),
       withdraw: (signer = owner) => ix.getWithdrawReleasedInstruction({ owner: signer, campaign, escrow, ownerToken }),
       data: async () => { const data = await ledger.campaign(campaign); assert(data); return data; },

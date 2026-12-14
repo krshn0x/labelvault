@@ -49,6 +49,7 @@ export type CampaignProgress = {
   rejectedByReviewers: number;
   rejectedByOrganization: number;
   settled: number;
+  expired: number;
 };
 
 export type Detail = CampaignTile & {
@@ -73,6 +74,7 @@ export type Detail = CampaignTile & {
   progress: CampaignProgress;
   task: Task | null;
   nextReview: number | null;
+  trainerApproved: boolean;
 };
 
 export type Config = {
@@ -96,6 +98,7 @@ export type VaultState = {
   detail?: Detail | null;
   drafts?: Draft[];
   config?: Config | null;
+  nextRequestCursor?: string | null;
   pendingRequests?: { wallet: string }[];
 };
 

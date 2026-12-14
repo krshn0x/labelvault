@@ -77,6 +77,14 @@ export const LABELVAULT_ERROR__NOTHING_TO_WITHDRAW = 0x178c; // 6028
 export const LABELVAULT_ERROR__ESCROW_IS_PAYEE = 0x178d; // 6029
 /** Arithmetic: Arithmetic overflow */
 export const LABELVAULT_ERROR__ARITHMETIC = 0x178e; // 6030
+/** FreezableMint: Campaign mints must have no freeze authority */
+export const LABELVAULT_ERROR__FREEZABLE_MINT = 0x178f; // 6031
+/** InvalidWallet: Payout wallets cannot be the default address */
+export const LABELVAULT_ERROR__INVALID_WALLET = 0x1790; // 6032
+/** ReviewWindowOpen: The review window is still open */
+export const LABELVAULT_ERROR__REVIEW_WINDOW_OPEN = 0x1791; // 6033
+/** ReviewWindowEnded: The review deadline has passed */
+export const LABELVAULT_ERROR__REVIEW_WINDOW_ENDED = 0x1792; // 6034
 
 export type LabelvaultError =
   | typeof LABELVAULT_ERROR__ALREADY_CLAIMED
@@ -86,9 +94,11 @@ export type LabelvaultError =
   | typeof LABELVAULT_ERROR__CAMPAIGN_CLOSED
   | typeof LABELVAULT_ERROR__CANNOT_REVIEW_OWN_WORK
   | typeof LABELVAULT_ERROR__ESCROW_IS_PAYEE
+  | typeof LABELVAULT_ERROR__FREEZABLE_MINT
   | typeof LABELVAULT_ERROR__INSUFFICIENT_FUNDS
   | typeof LABELVAULT_ERROR__INVALID_RATING
   | typeof LABELVAULT_ERROR__INVALID_SHARES
+  | typeof LABELVAULT_ERROR__INVALID_WALLET
   | typeof LABELVAULT_ERROR__NOT_ACCEPTED
   | typeof LABELVAULT_ERROR__NOT_ADMIN
   | typeof LABELVAULT_ERROR__NOT_APPROVED_REVIEWER
@@ -96,6 +106,8 @@ export type LabelvaultError =
   | typeof LABELVAULT_ERROR__NOTHING_TO_WITHDRAW
   | typeof LABELVAULT_ERROR__NOT_MATCHING_REVIEWER
   | typeof LABELVAULT_ERROR__NOT_REVIEW_OWNER
+  | typeof LABELVAULT_ERROR__REVIEW_WINDOW_ENDED
+  | typeof LABELVAULT_ERROR__REVIEW_WINDOW_OPEN
   | typeof LABELVAULT_ERROR__TASK_OUT_OF_RANGE
   | typeof LABELVAULT_ERROR__UNSUPPORTED_TOKEN
   | typeof LABELVAULT_ERROR__VERDICT_FINAL
@@ -121,9 +133,11 @@ if (process.env["NODE_ENV"] !== "production") {
     [LABELVAULT_ERROR__CAMPAIGN_CLOSED]: `The campaign is closed`,
     [LABELVAULT_ERROR__CANNOT_REVIEW_OWN_WORK]: `Trainers cannot review their own work`,
     [LABELVAULT_ERROR__ESCROW_IS_PAYEE]: `The escrow account cannot receive its own payout`,
+    [LABELVAULT_ERROR__FREEZABLE_MINT]: `Campaign mints must have no freeze authority`,
     [LABELVAULT_ERROR__INSUFFICIENT_FUNDS]: `The funding account cannot cover the campaign deposit`,
     [LABELVAULT_ERROR__INVALID_RATING]: `Review ratings must be between 1 and 5`,
     [LABELVAULT_ERROR__INVALID_SHARES]: `The four shares must add up to 10,000 basis points`,
+    [LABELVAULT_ERROR__INVALID_WALLET]: `Payout wallets cannot be the default address`,
     [LABELVAULT_ERROR__NOT_ACCEPTED]: `The submission must be accepted`,
     [LABELVAULT_ERROR__NOT_ADMIN]: `Only the admin can approve reviewers`,
     [LABELVAULT_ERROR__NOT_APPROVED_REVIEWER]: `Only an approved reviewer can review`,
@@ -131,6 +145,8 @@ if (process.env["NODE_ENV"] !== "production") {
     [LABELVAULT_ERROR__NOTHING_TO_WITHDRAW]: `The campaign has no released funds to withdraw`,
     [LABELVAULT_ERROR__NOT_MATCHING_REVIEWER]: `Only reviewers who match the final verdict earn a fee`,
     [LABELVAULT_ERROR__NOT_REVIEW_OWNER]: `Only the author of the review can claim its fee`,
+    [LABELVAULT_ERROR__REVIEW_WINDOW_ENDED]: `The review deadline has passed`,
+    [LABELVAULT_ERROR__REVIEW_WINDOW_OPEN]: `The review window is still open`,
     [LABELVAULT_ERROR__TASK_OUT_OF_RANGE]: `This task index is outside the campaign`,
     [LABELVAULT_ERROR__UNSUPPORTED_TOKEN]: `Only classic SPL Token mints are supported`,
     [LABELVAULT_ERROR__VERDICT_FINAL]: `The reviewer verdict is already final`,

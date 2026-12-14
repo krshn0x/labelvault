@@ -5,6 +5,8 @@ import test from "node:test";
 import { generateKeyPairSigner } from "@solana/kit";
 import { GET, POST } from "../app/api/vault/route";
 import { getDb } from "#vault-db";
+import { CapacityError, cleanup, insertDraft, MAX_DRAFTS, rateLimit } from "../db/limits";
+import { sql } from "drizzle-orm";
 import { sessions } from "../db/schema";
 import { EXPECTED_MIGRATIONS } from "./deploy-config";
 
@@ -28,7 +30,7 @@ test("Next.js serves the public identity without D1 and fails closed on storage 
   await assert.rejects(getDb().select().from(sessions).execute());
 });
 
-test("Vercel sign-in consumes a challenge once, binds it to its origin and clears the session", async t => {
+test("Vercel enforces wallet sessions, atomic rate and draft quotas, byte limits and draft cleanup", async t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   for (const file of EXPECTED_MIGRATIONS) db.exec(readFileSync(new URL("../drizzle/" + file, import.meta.url), "utf8"));
@@ -63,4 +65,21 @@ test("Vercel sign-in consumes a challenge once, binds it to its origin and clear
   assert.equal((await getDb().select().from(sessions))[0].wallet, signer.address);
   assert.equal((await post({ op: "signOut" }, origin, cookie.split(";")[0])).status, 200);
   assert.deepEqual(await getDb().select().from(sessions), []);
+  const store = getDb();
+  const attempts = await Promise.allSettled(Array.from({ length: 8 }, () => rateLimit(store, "test-rate", 2, 1000, 100)));
+  assert.equal(attempts.filter(r => r.status === "fulfilled").length, 2);
+  await rateLimit(store, "test-rate", 2, 1000, 1101);
+  const base = { kind: "answer", account: "task", campaign: "campaign", taskIndex: 0,
+    author: signer.address, fingerprint: "hash", salt: "salt", body: "answer", created: Date.now() };
+  const writes = await Promise.allSettled(Array.from({ length: MAX_DRAFTS + 8 }, (_, i) => insertDraft(store, { ...base, id: "draft-" + i })));
+  assert.equal(writes.filter(r => r.status === "fulfilled").length, MAX_DRAFTS);
+  await assert.rejects(insertDraft(store, { ...base, id: "overflow" }), CapacityError);
+  await assert.rejects(insertDraft(store, { ...base, id: "bytes", author: "other", body: "x".repeat(2097153) }), CapacityError);
+  await store.run(sql`UPDATE vault_content SET published = 1 WHERE id = 'draft-0'`);
+  await cleanup(store, Date.now() + 8 * 86400000);
+  const remaining = await store.all(sql`SELECT id FROM vault_content`);
+  assert.equal(remaining.length, 1, "cleanup keeps published content and removes stale drafts");
+  const oversized = await POST(new Request(origin + "/api/vault", { method: "POST", headers: { Origin: origin,
+    "Content-Type": "application/json" }, body: "x".repeat(450001) }));
+  assert.equal(oversized.status, 413);
 });

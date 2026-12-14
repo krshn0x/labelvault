@@ -22,6 +22,7 @@
     "db:generate": "drizzle-kit generate",
     "check": "next typegen && tsc --noEmit",
     "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts cli/network.test.ts cli/identity.test.ts cli/finish.test.ts cli/deploy-config.test.ts cli/vercel.test.ts",
+    "test:security": "tsx cli/security-rehearsal.ts",
     "demo": "tsx cli/rehearse.ts",
     "generate:client": "node scripts/generate-client.mjs",
     "seed:devnet": "tsx cli/seed.ts",

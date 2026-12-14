@@ -1,5 +1,5 @@
 import {
-  address, appendTransactionMessageInstructions, createSolanaRpc, createTransactionMessage,
+  getProgramDerivedAddress, getAddressEncoder, address, appendTransactionMessageInstructions, createSolanaRpc, createTransactionMessage,
   getBase64EncodedWireTransaction, pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
   compileTransaction, type Address, type Blockhash, type Instruction, type ReadonlyUint8Array, type TransactionSigner,
 } from "@solana/kit";
@@ -8,6 +8,7 @@ import {
 } from "@solana-program/token";
 import {
   LABELVAULT_PROGRAM_ADDRESS, getCampaignDecoder, getCampaignSize, getConfigDecoder, getConfigSize,
+  getTrainerAccessDecoder, getTrainerAccessSize, TRAINER_ACCESS_DISCRIMINATOR,
   getReviewDecoder, getReviewSize, getReviewerProfileDecoder, getReviewerProfileSize,
   getSubmissionDecoder, getSubmissionSize, findCampaignPda, findConfigPda, findReviewPda, findReviewerProfilePda, findSubmissionPda,
 } from "./generated";
@@ -22,6 +23,14 @@ export const rpcFor = (url: string) => createSolanaRpc(url);
 export type Rpc = ReturnType<typeof rpcFor>;
 
 export const configPda = async () => (await findConfigPda())[0];
+export const programDataPda = async () => (await getProgramDerivedAddress({
+  programAddress: address("BPFLoaderUpgradeab1e11111111111111111111111"),
+  seeds: [getAddressEncoder().encode(LABELVAULT_PROGRAM_ADDRESS)],
+}))[0];
+export const trainerAccessPda = async (campaign: Address, trainer: Address) => (await getProgramDerivedAddress({
+  programAddress: LABELVAULT_PROGRAM_ADDRESS,
+  seeds: [encoder.encode("trainer"), getAddressEncoder().encode(campaign), getAddressEncoder().encode(trainer)],
+}))[0];
 export const reviewerPda = async (reviewer: Address) => (await findReviewerProfilePda({ reviewer }))[0];
 export const campaignPda = async (owner: Address, campaignId: bigint) => (await findCampaignPda({ owner, campaignId }))[0];
 export const submissionPda = async (campaign: Address, taskIndex: number) =>
@@ -70,6 +79,11 @@ export function chain(rpc: Rpc, commitment: "finalized" | "confirmed" = "finaliz
     const profile = decodeAccount(await account(await reviewerPda(wallet)),
       getReviewerProfileSize(), REVIEWER_PROFILE_DISCRIMINATOR, getReviewerProfileDecoder());
     return profile?.reviewer === wallet;
+  },
+  async trainerAccess(campaign: Address, trainer: Address) {
+    const data = decodeAccount(await account(await trainerAccessPda(campaign, trainer)),
+      getTrainerAccessSize(), TRAINER_ACCESS_DISCRIMINATOR, getTrainerAccessDecoder());
+    return data?.campaign === campaign && data?.trainer === trainer;
   },
   async campaign(key: Address) {
     const data = decodeAccount(await account(key), getCampaignSize(), CAMPAIGN_DISCRIMINATOR, getCampaignDecoder());

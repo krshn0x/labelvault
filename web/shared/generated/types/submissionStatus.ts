@@ -21,6 +21,7 @@ export enum SubmissionStatus {
   RejectedByReviewers,
   RejectedByOrganization,
   Settled,
+  Expired,
 }
 
 export type SubmissionStatusArgs = SubmissionStatus;

@@ -19,7 +19,7 @@ Vercel serves the Next.js homepage and `/api/vault` together. The API talks dire
 
 Keep these settings server-side. Never use a `NEXT_PUBLIC_` prefix for secrets. No wallet keypairs, seed phrases, or program upgrade keys belong in Vercel. A D1 write token can modify database contents, so restrict access and rotate the token if exposed.
 
-The existing database should have [migration 0000](drizzle/0000_sour_eternals.sql) and [migration 0001](drizzle/0001_special_ulik.sql). Verify its migration history before use. The Vercel build does not create databases or apply migrations. Both hosts can access the same campaigns when configured with the same database.
+The existing database should have [migration 0000](drizzle/0000_sour_eternals.sql) , [migration 0001](drizzle/0001_special_ulik.sql) and [migration 0002](drizzle/0002_security_limits.sql). Verify its migration history before use. The Vercel build does not create databases or apply migrations. Both hosts can access the same campaigns when configured with the same database.
 
 ## Local checks
 
@@ -52,3 +52,5 @@ The check verifies the program and mint, signs a message with a temporary wallet
 - **503 after sign-in** — Check the RPC provider's network and availability, then D1 access. A hosted RPC must return the Devnet genesis hash.
 
 For the separate Worker deployment and protocol approval steps, see the [Cloudflare runbook](DEPLOY-CLOUDFLARE.md). Hosting the app never initializes the program or authorizes a Devnet transaction.
+
+Apply the [security rollout requirements](../docs/security-remediation.md) before deploying this revision against the existing program and D1 database.

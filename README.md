@@ -45,15 +45,19 @@ flowchart LR
     S --> X["Export settled labels"]
 ```
 
-Matching reviewers can claim their fees once the review verdict is established. Closing a campaign releases funds for unsubmitted tasks. Funds owed on submitted tasks stay reserved.
+Reviewers who approved a settled submission can claim their fees once. Reviewer rejection or an owner veto refunds the full task price and pays no review fees. Closing a campaign releases unsubmitted budgets. An unreviewed submission expires after 72 hours and anyone can release its budget with the expiry instruction.
 
 ## Program specification
 
 | Instruction | Purpose |
 | --- | --- |
-| Initialize config | Set the permanent admin, payout destinations, shares, and approval window. The demo uses 40/30/15/15 and 72 hours. |
+| Initialize config | Only the program upgrade authority can set the initial admin, payout destinations, shares, and approval window. The demo uses 40/30/15/15 and 72 hours. |
 | Approve reviewer | Let the admin register a reviewer wallet. |
 | Create campaign | Lock the full budget for the selected classic SPL mint and task count. |
+| Approve / revoke trainer | Campaign owners manage which trainers may submit to their campaigns. |
+| Revoke reviewer | The admin removes a reviewer from future voting. |
+| Rotate config | Current and new admins sign an authority handover and payout destination update. |
+| Expire submission | Release the full budget for unreviewed work after the 72-hour review deadline. |
 | Submit answer | Record one trainer and answer fingerprint for a task. |
 | Submit review | Record a review vote, rating, and note fingerprint. Two matching votes decide the review. |
 | Reject submission | Let the owner reject an accepted submission within the approval window. |
@@ -80,3 +84,7 @@ The program is deployed to devnet. The full lifecycle screenshot is pending prot
 2. **0:30–2:30** — In the workspace, show a CSV import and budget quote. Open a prepared campaign and show an accepted label and a second label that went through a tiebreak and owner rejection.
 3. **2:30–3:30** — Show the settled-label export and the passing devnet test output, including the program ID and Explorer receipts.
 4. **3:30–4:00** — Use the architecture diagram to show where answers and votes live, then close with the GitHub repository.
+
+## Security review remediation
+
+See the [FYEO remediation record](docs/security-remediation.md) for the 18 findings from the December 13 scan, implementation changes, regression checks, and deployment requirements. These changes require a coordinated program upgrade and D1 migration before hosted use.

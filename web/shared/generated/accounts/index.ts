@@ -11,3 +11,4 @@ export * from "./config";
 export * from "./review";
 export * from "./reviewerProfile";
 export * from "./submission";
+export * from "./trainerAccess";

@@ -1,15 +1,17 @@
-import { and, asc, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
+import { sql, and, asc, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
 import { createNoopSigner, getAddressEncoder, isSignature, signature, type Address, type Instruction } from "@solana/kit";
 import { fetchMaybeToken, getMintDecoder, getMintSize, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 import { z } from "zod";
 import { env, getDb } from "#vault-db";
+import { CapacityError, cleanup, insertDraft, rateLimit } from "@/db/limits";
 import { challenges, content, reviewerRequests, sessions } from "@/db/schema";
 import {
-  APPROVAL_WINDOW, asAddress, ata, campaignPda, chain, configPda, encoder, ensureAta,
+  programDataPda, trainerAccessPda, APPROVAL_WINDOW, asAddress, ata, campaignPda, chain, configPda, encoder, ensureAta,
   fromBase64, hashText, hex, reviewPda, reviewerPda, rpcFor, submissionPda, unhex, unsignedTransaction, type Rpc,
 } from "@/shared/chain";
 import { NetworkError, isLoopbackUrl, verifyDevnetRpc } from "@/shared/network";
 import {
+  getRevokeReviewerInstruction, getRotateConfigInstruction, getApproveTrainerInstruction, getRevokeTrainerInstruction, getExpireSubmissionInstruction,
   CampaignStatus, SubmissionStatus, LABELVAULT_PROGRAM_ADDRESS,
   getApproveReviewerInstruction, getClaimReviewFeeInstruction, getCloseCampaignInstruction,
   getCreateCampaignInstruction, getInitializeConfigInstruction, getRejectSubmissionInstruction,
@@ -50,10 +52,17 @@ const requestSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("stage"), payload: z.union([importedCampaign, payload]) }),
   z.object({ op: z.literal("publish"), id: draftId }),
   z.object({ op: z.literal("requestReviewAccess") }),
+  z.object({ op: z.literal("discardDraft"), id: draftId }),
+  z.object({ op: z.literal("dismissReviewRequest"), wallet: walletAddress }),
   z.object({ op: z.literal("build"), version: z.union([z.literal(0), z.literal(1)]), action: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("draft"), id: draftId }),
     z.object({ kind: z.literal("setup"), treasury: walletAddress, buyback: walletAddress }),
     z.object({ kind: z.literal("approve"), reviewer: walletAddress }),
+    z.object({ kind: z.literal("revokeReviewer"), reviewer: walletAddress }),
+    z.object({ kind: z.literal("rotatePayees"), treasury: walletAddress, buyback: walletAddress }),
+    z.object({ kind: z.literal("approveTrainer"), campaign: walletAddress, trainer: walletAddress }),
+    z.object({ kind: z.literal("revokeTrainer"), campaign: walletAddress, trainer: walletAddress }),
+    z.object({ kind: z.literal("expire"), campaign: walletAddress, taskIndex }),
     z.object({ kind: z.literal("close"), campaign: walletAddress }),
     z.object({ kind: z.literal("withdraw"), campaign: walletAddress }),
     z.object({ kind: z.literal("settle"), campaign: walletAddress, taskIndex }),
@@ -163,6 +172,7 @@ async function quoteCampaign(rpc: Rpc, ledger: Chain, input: z.output<typeof cam
   const raw = fromBase64(mint.value.data[0]);
   if (raw.length !== getMintSize()) throw new RequestError(422, "Use a finalized classic SPL token mint");
   const token = getMintDecoder().decode(raw);
+  if (token.freezeAuthority.__option !== "None") throw new RequestError(422, "Campaign mints must have no freeze authority");
   if (!token.isInitialized) throw new RequestError(422, "Use an initialized SPL token mint");
   try {
     return { mint: input.mint, decimals: token.decimals, ...campaignFunding(input.reward, input.prompts.length, config) };
@@ -190,6 +200,9 @@ async function stage(db: Db, ledger: Chain, wallet: Address, input: z.output<typ
       if (index >= data.taskCount) throw new RequestError(400, "Task is outside the campaign");
       const { key, submission } = await loadSubmission(ledger, campaign, index);
       account = key;
+      if (input.kind === "answer" && !await ledger.trainerAccess(campaign, wallet)) {
+        throw new RequestError(403, "The campaign owner must approve this trainer first");
+      }
       if (input.kind === "answer" && (submission || data.status === CampaignStatus.Closed)) {
         throw new RequestError(409, "This task is unavailable for submissions");
       }
@@ -209,7 +222,7 @@ async function stage(db: Db, ledger: Chain, wallet: Address, input: z.output<typ
   const salt = bytes();
   const fingerprint = await contentHash(salt, body);
   const id = crypto.randomUUID();
-  await db.insert(content).values({ id, kind: input.kind, account, campaign, taskIndex: index,
+  await insertDraft(db, { id, kind: input.kind, account, campaign, taskIndex: index,
     author: wallet, fingerprint, salt, body, created: Date.now() });
   return { id, fingerprint };
 }
@@ -265,7 +278,7 @@ async function buildDraft(ledger: Chain, row: Row, wallet: Address) {
   }
   const { key: submission } = await loadSubmission(ledger, campaign, input.taskIndex);
   if (input.kind === "answer") return getSubmitAnswerInstruction({
-    trainer: signer, campaign, submission, taskIndex: input.taskIndex, answerHash: fingerprint,
+    trainer: signer, campaign, trainerAccess: await trainerAccessPda(campaign, wallet), submission, taskIndex: input.taskIndex, answerHash: fingerprint,
   });
   if (input.kind === "reason") return getRejectSubmissionInstruction({
     owner: signer, campaign, submission, reasonHash: fingerprint,
@@ -280,18 +293,32 @@ async function buildAction(db: Db, ledger: Chain, wallet: Address, action: Actio
   const signer = createNoopSigner(wallet);
   if (action.kind === "draft") return [await buildDraft(ledger, await getDraft(db, action.id, wallet), wallet)];
   if (action.kind === "setup") return [getInitializeConfigInstruction({
-    admin: signer, config: await configPda(), trainerBps: 4_000, reviewerBps: 3_000,
+    admin: signer, config: await configPda(), programData: await programDataPda(), trainerBps: 4_000, reviewerBps: 3_000,
     treasuryBps: 1_500, buybackBps: 1_500, approvalWindowSecs: APPROVAL_WINDOW,
     treasuryWallet: action.treasury, buybackWallet: action.buyback,
   })];
-  if (action.kind === "approve") {
+  if (action.kind === "rotatePayees") {
+    if ((await ledger.config())?.admin !== wallet) throw new RequestError(403, "Connect the admin wallet");
+    return [getRotateConfigInstruction({ admin: signer, newAdmin: signer, config: await configPda(),
+      treasuryWallet: action.treasury, buybackWallet: action.buyback })];
+  }
+  if (action.kind === "approve" || action.kind === "revokeReviewer") {
     const config = await ledger.config();
     if (config?.admin !== wallet) throw new RequestError(403, "Connect the admin wallet");
+    if (action.kind === "revokeReviewer") return [getRevokeReviewerInstruction({ admin: signer,
+      config: await configPda(), reviewerProfile: await reviewerPda(action.reviewer) })];
     return [getApproveReviewerInstruction({ admin: signer, config: await configPda(),
       reviewer: action.reviewer, reviewerProfile: await reviewerPda(action.reviewer) })];
   }
   const campaign = action.campaign;
   const data = await loadCampaign(ledger, campaign);
+  if (action.kind === "approveTrainer" || action.kind === "revokeTrainer") {
+    ownerOnly(data, wallet);
+    const trainerAccess = await trainerAccessPda(campaign, action.trainer);
+    return [action.kind === "approveTrainer"
+      ? getApproveTrainerInstruction({ owner: signer, campaign, trainer: action.trainer, trainerAccess })
+      : getRevokeTrainerInstruction({ owner: signer, campaign, trainerAccess })];
+  }
   const common = { campaign, escrow: await ata(campaign, data.mint) };
   if (action.kind === "close") {
     ownerOnly(data, wallet);
@@ -305,6 +332,7 @@ async function buildAction(db: Db, ledger: Chain, wallet: Address, action: Actio
   }
   const { key: submission, submission: current } = await loadSubmission(ledger, campaign, action.taskIndex);
   if (!current) throw new RequestError(404, "Submission is not finalized");
+  if (action.kind === "expire") return [getExpireSubmissionInstruction({ caller: signer, campaign, submission })];
   if (action.kind === "claim") {
     return [await ensureAta(signer, wallet, data.mint), getClaimReviewFeeInstruction({
       ...common, submission, reviewer: signer, review: await reviewPda(submission, wallet),
@@ -326,10 +354,10 @@ function parsedBody(row: Row) {
   return JSON.parse(row.body) as { body: string };
 }
 
-const progressLabels = ["awaitingReview", "accepted", "rejectedByReviewers", "rejectedByOrganization", "settled"] as const;
+const progressLabels = ["awaitingReview", "accepted", "rejectedByReviewers", "rejectedByOrganization", "settled", "expired"] as const;
 function campaignProgress(submissions: (Submission | null)[]) {
   const progress = { total: submissions.length, unsubmitted: 0, awaitingReview: 0, accepted: 0,
-    rejectedByReviewers: 0, rejectedByOrganization: 0, settled: 0 };
+    rejectedByReviewers: 0, rejectedByOrganization: 0, settled: 0, expired: 0 };
   for (const submission of submissions) {
     if (submission) progress[progressLabels[submission.status]]++;
     else progress.unsubmitted++;
@@ -373,11 +401,11 @@ async function getTask(ledger: Chain, rows: Row[], wallet: Address,
   const key = await submissionPda(campaign, index);
   const owner = wallet === data.owner;
   const trainer = wallet === current.trainer;
-  const personalReview = reviewer ? await ledger.review(key, wallet) : null;
+  const personalReview = await ledger.review(key, wallet);
   const answer = rows.find(row => row.kind === "answer" && row.taskIndex === index &&
     row.author === current.trainer && row.fingerprint === hex(current.answerHash));
   const pending = current.status === SubmissionStatus.AwaitingReview;
-  const canReview = !!answer && reviewer && !owner && !trainer && !personalReview && pending;
+  const canReview = BigInt(Math.floor(Date.now() / 1000)) < current.windowEnd && !!answer && reviewer && !owner && !trainer && !personalReview && pending;
   const visible = visibleAnswer(answer ? parsedBody(answer).body : undefined, current.status, { trainer, owner, canReview });
   const notes = trainer && !pending
     ? await Promise.all(rows.filter(row => row.kind === "review" && row.taskIndex === index).map(async row => {
@@ -392,7 +420,7 @@ async function getTask(ledger: Chain, rows: Row[], wallet: Address,
   return {
     key, index, status: current.status, windowEnd: current.windowEnd, trainer: current.trainer,
     visible, fingerprint: hex(current.answerHash),
-    canReview, canClaim: !pending && !!matches && !personalReview?.feeClaimed,
+    canReview, canClaim: current.status === SubmissionStatus.Settled && !!matches && !personalReview?.feeClaimed,
     claimed: personalReview?.feeClaimed ?? false, notes: notes.filter(Boolean),
     reason: reason ? parsedBody(reason).body : null, queuedAt: answer?.published ?? null,
   };
@@ -424,10 +452,15 @@ export async function GET(request: Request) {
         .orderBy(desc(content.created)).limit(20),
     ]);
     const admin = config?.admin === wallet;
-    const requests = admin ? await db.select().from(reviewerRequests).orderBy(asc(reviewerRequests.created)).limit(50) : [];
+    const cursor = url.searchParams.get("requestAfter");
+    const requests = admin ? await db.select().from(reviewerRequests)
+      .where(cursor ? sql`${reviewerRequests.wallet} > ${walletAddress.parse(cursor)}` : undefined)
+      .orderBy(asc(reviewerRequests.wallet)).limit(51) : [];
+    const nextRequestCursor = requests.length > 50 ? requests[49].wallet : null;
     const pendingRequests = [];
-    for (const item of requests) {
+    for (const item of requests.slice(0, 50)) {
       if (!await ledger.reviewer(asAddress(item.wallet))) pendingRequests.push(item);
+      else await db.delete(reviewerRequests).where(eq(reviewerRequests.wallet, item.wallet));
     }
     const campaigns = published.map(row => ({ address: row.account, title: JSON.parse(row.body).title, owner: row.author }));
     const selected = selection
@@ -462,10 +495,11 @@ export async function GET(request: Request) {
       }
       const task = index === null ? null : await getTask(ledger, rows, wallet, data, key, reviewer, index, submissions[index]);
       detail = { ...data, address: key, title: metadata.title, prompts: metadata.prompts, vault: token.exists ? token.data.amount : null,
-        statuses, progress: campaignProgress(submissions), task, nextReview };
+        statuses, progress: campaignProgress(submissions), task, nextReview, trainerApproved: await ledger.trainerAccess(key, wallet) };
     }
-    return response({ ...identity, wallet, admin, reviewer, config, campaigns, detail, pendingRequests, drafts });
+    return response({ ...identity, wallet, admin, reviewer, config, campaigns, detail, pendingRequests, nextRequestCursor, drafts });
   } catch (error) {
+    if (error instanceof CapacityError) return response({ error: error.message }, 429, { "Retry-After": "60" });
     if (error instanceof RequestError) return response({ error: error.message }, error.status);
     if (error instanceof z.ZodError) return response({ error: "Invalid task selection" }, 400);
     console.error("Vault read failed", error instanceof Error ? error.name : "unknown");
@@ -480,10 +514,26 @@ export async function POST(request: Request) {
     const origin = `${url.protocol}//${request.headers.get("Host") ?? url.host}`;
     if (request.headers.get("Origin") !== origin) throw new RequestError(403, "Invalid request origin");
     if (!request.headers.get("Content-Type")?.startsWith("application/json")) throw new RequestError(415, "Expected JSON");
-    const raw = await request.text();
-    if (raw.length > 450_000) throw new RequestError(413, "Request is too large");
+    const reader = request.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 450_000) { await reader.cancel(); throw new RequestError(413, "Request is too large"); }
+        chunks.push(value);
+      }
+    }
+    const buffer = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.byteLength; }
+    const raw = new TextDecoder().decode(buffer);
     const input = requestSchema.parse(JSON.parse(raw));
     const db = getDb();
+    await rateLimit(db, "global-write", 600, 60_000);
+    await cleanup(db);
     if (input.op === "challenge") {
       const id = crypto.randomUUID();
       const issued = Date.now();
@@ -498,8 +548,12 @@ Version: 1
 Nonce: ${id.replaceAll("-", "")}
 Issued At: ${new Date(issued).toISOString()}
 Expiration Time: ${new Date(expires).toISOString()}`;
-      await db.delete(challenges).where(lt(challenges.expires, issued));
-      await db.insert(challenges).values({ id, wallet: input.wallet, message, expires });
+      await rateLimit(db, "challenge:" + input.wallet, 5, CHALLENGE_AGE);
+      const inserted = await db.all(sql`INSERT INTO wallet_challenges (id, wallet, message, expires)
+        SELECT ${id}, ${input.wallet}, ${message}, ${expires}
+        WHERE (SELECT count(*) FROM wallet_challenges) < 500
+        AND (SELECT count(*) FROM wallet_challenges WHERE wallet = ${input.wallet}) < 3 RETURNING id`);
+      if (!inserted.length) throw new CapacityError("Sign-in challenge capacity reached. Retry after five minutes.");
       return response({ id, message });
     }
     if (input.op === "signIn") {
@@ -518,7 +572,10 @@ Expiration Time: ${new Date(expires).toISOString()}`;
       const old = sessionToken(request);
       await db.delete(sessions).where(lt(sessions.expires, now));
       if (old) await db.delete(sessions).where(eq(sessions.digest, await hashText(old)));
-      await db.insert(sessions).values({ digest: await hashText(token), wallet: challenge.wallet, expires: now + SESSION_AGE * 1000 });
+      const inserted = await db.all(sql`INSERT INTO wallet_sessions (digest, wallet, expires)
+        SELECT ${await hashText(token)}, ${challenge.wallet}, ${now + SESSION_AGE * 1000}
+        WHERE (SELECT count(*) FROM wallet_sessions) < 1000 RETURNING digest`);
+      if (!inserted.length) throw new CapacityError("Session capacity reached. Retry later.");
       return response({ wallet: challenge.wallet }, 200, { "Set-Cookie": cookie(request, token, SESSION_AGE) });
     }
     const wallet = await currentWallet(request, db);
@@ -527,7 +584,17 @@ Expiration Time: ${new Date(expires).toISOString()}`;
       await db.delete(sessions).where(eq(sessions.digest, await hashText(sessionToken(request)!)));
       return response({}, 200, { "Set-Cookie": cookie(request, "", 0) });
     }
+    if (input.op === "discardDraft") {
+      await db.delete(content).where(and(eq(content.id, input.id), eq(content.author, wallet), isNull(content.published)));
+      return response({ discarded: true });
+    }
+    await rateLimit(db, "wallet:" + wallet, 60, 60_000);
     const rpc = await needsRpc();
+    if (input.op === "dismissReviewRequest") {
+      if ((await chain(rpc).config())?.admin !== wallet) throw new RequestError(403, "Connect the admin wallet");
+      await db.delete(reviewerRequests).where(eq(reviewerRequests.wallet, input.wallet));
+      return response({ dismissed: true });
+    }
     if (input.op === "transactionStatus") {
       const { value: [status] } = await rpc.getSignatureStatuses([signature(input.signature)], { searchTransactionHistory: true }).send();
       return response({ status: status?.err ? "failed" : status?.confirmationStatus === "finalized" ? "finalized" : "pending" });
@@ -550,12 +617,16 @@ Expiration Time: ${new Date(expires).toISOString()}`;
       return response({ published: true });
     }
     if (input.op === "requestReviewAccess") {
-      await db.insert(reviewerRequests).values({ wallet, created: Date.now() }).onConflictDoNothing();
+      const inserted = await db.all(sql`INSERT INTO reviewer_requests (wallet, created)
+        SELECT ${wallet}, ${Date.now()} WHERE (SELECT count(*) FROM reviewer_requests) < 500
+        ON CONFLICT(wallet) DO UPDATE SET created = reviewer_requests.created RETURNING wallet`);
+      if (!inserted.length) throw new CapacityError("Reviewer request queue is full. Retry after it is processed.");
       return response({ requested: true });
     }
     const instructions = await buildAction(db, ledger, wallet, input.action);
     return response({ transaction: await unsignedTransaction(rpc, wallet, instructions, input.version) });
   } catch (error) {
+    if (error instanceof CapacityError) return response({ error: error.message }, 429, { "Retry-After": "60" });
     if (error instanceof RequestError) return response({ error: error.message }, error.status);
     if (error instanceof DatasetError) return response({ error: error.message, issues: error.issues }, 422);
     if (error instanceof SyntaxError || error instanceof z.ZodError) return response({ error: "Check the submitted fields and try again" }, 400);

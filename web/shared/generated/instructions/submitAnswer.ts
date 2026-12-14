@@ -43,7 +43,7 @@ import {
   type ResolvedInstructionAccount,
   type ResolvedInstructionAccountMeta,
 } from "@solana/kit/program-client-core";
-import { findSubmissionPda } from "../pdas";
+import { findSubmissionPda, findTrainerAccessPda } from "../pdas";
 import { LABELVAULT_PROGRAM_ADDRESS } from "../programs";
 
 export const SUBMIT_ANSWER_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([
@@ -60,6 +60,7 @@ export type SubmitAnswerInstruction<
   TProgram extends string = typeof LABELVAULT_PROGRAM_ADDRESS,
   TAccountTrainer extends string | AccountMeta<string> = string,
   TAccountCampaign extends string | AccountMeta<string> = string,
+  TAccountTrainerAccess extends string | AccountMeta<string> = string,
   TAccountSubmission extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
@@ -75,6 +76,9 @@ export type SubmitAnswerInstruction<
       TAccountCampaign extends string
         ? WritableAccount<TAccountCampaign>
         : TAccountCampaign,
+      TAccountTrainerAccess extends string
+        ? ReadonlyAccount<TAccountTrainerAccess>
+        : TAccountTrainerAccess,
       TAccountSubmission extends string
         ? WritableAccount<TAccountSubmission>
         : TAccountSubmission,
@@ -128,12 +132,15 @@ export function getSubmitAnswerInstructionDataCodec(): FixedSizeCodec<
 export type SubmitAnswerAsyncInput<
   TAccountTrainer extends InstructionSignerInput = InstructionSignerInput,
   TAccountCampaign extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTrainerAccess extends InstructionAccountInput =
+    InstructionAccountInput,
   TAccountSubmission extends InstructionAccountInput = InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput =
     InstructionAccountInput,
 > = {
   trainer: TAccountTrainer;
   campaign: TAccountCampaign;
+  trainerAccess?: TAccountTrainerAccess;
   submission?: TAccountSubmission;
   systemProgram?: TAccountSystemProgram;
   taskIndex: SubmitAnswerInstructionDataArgs["taskIndex"];
@@ -143,6 +150,7 @@ export type SubmitAnswerAsyncInput<
 export async function getSubmitAnswerInstructionAsync<
   TAccountTrainer extends InstructionSignerInput,
   TAccountCampaign extends InstructionAccountInput,
+  TAccountTrainerAccess extends InstructionAccountInput,
   TAccountSubmission extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof LABELVAULT_PROGRAM_ADDRESS,
@@ -150,6 +158,7 @@ export async function getSubmitAnswerInstructionAsync<
   input: SubmitAnswerAsyncInput<
     TAccountTrainer,
     TAccountCampaign,
+    TAccountTrainerAccess,
     TAccountSubmission,
     TAccountSystemProgram
   >,
@@ -166,6 +175,10 @@ export async function getSubmitAnswerInstructionAsync<
     ResolvedInstructionAccountMeta<
       TAccountCampaign,
       InstructionAccountInputAddress<TAccountCampaign>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountTrainerAccess,
+      InstructionAccountInputAddress<TAccountTrainerAccess>
     >,
     ResolvedInstructionAccountMeta<
       TAccountSubmission,
@@ -196,6 +209,11 @@ export async function getSubmitAnswerInstructionAsync<
       isSigner: false,
       isWritable: true,
     },
+    trainerAccess: {
+      value: input.trainerAccess ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
     submission: {
       value: input.submission ?? null,
       isSigner: false,
@@ -216,6 +234,21 @@ export async function getSubmitAnswerInstructionAsync<
   const args = { ...input };
 
   // Resolve default values.
+  if (!accounts.trainerAccess.value) {
+    accounts.trainerAccess.value = await findTrainerAccessPda(
+      {
+        campaign: getAddressFromResolvedInstructionAccount(
+          "campaign",
+          accounts.campaign.value,
+        ),
+        trainer: getAddressFromResolvedInstructionAccount(
+          "trainer",
+          accounts.trainer.value,
+        ),
+      },
+      { programAddress },
+    );
+  }
   if (!accounts.submission.value) {
     accounts.submission.value = await findSubmissionPda(
       {
@@ -240,6 +273,7 @@ export async function getSubmitAnswerInstructionAsync<
     accounts: [
       getAccountMeta("trainer", accounts.trainer),
       getAccountMeta("campaign", accounts.campaign),
+      getAccountMeta("trainerAccess", accounts.trainerAccess),
       getAccountMeta("submission", accounts.submission),
       getAccountMeta("systemProgram", accounts.systemProgram),
     ],
@@ -258,6 +292,10 @@ export async function getSubmitAnswerInstructionAsync<
       InstructionAccountInputAddress<TAccountCampaign>
     >,
     ResolvedInstructionAccountMeta<
+      TAccountTrainerAccess,
+      InstructionAccountInputAddress<TAccountTrainerAccess>
+    >,
+    ResolvedInstructionAccountMeta<
       TAccountSubmission,
       InstructionAccountInputAddress<TAccountSubmission>
     >,
@@ -271,12 +309,15 @@ export async function getSubmitAnswerInstructionAsync<
 export type SubmitAnswerInput<
   TAccountTrainer extends InstructionSignerInput = InstructionSignerInput,
   TAccountCampaign extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTrainerAccess extends InstructionAccountInput =
+    InstructionAccountInput,
   TAccountSubmission extends InstructionAccountInput = InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput =
     InstructionAccountInput,
 > = {
   trainer: TAccountTrainer;
   campaign: TAccountCampaign;
+  trainerAccess: TAccountTrainerAccess;
   submission: TAccountSubmission;
   systemProgram?: TAccountSystemProgram;
   taskIndex: SubmitAnswerInstructionDataArgs["taskIndex"];
@@ -286,6 +327,7 @@ export type SubmitAnswerInput<
 export function getSubmitAnswerInstruction<
   TAccountTrainer extends InstructionSignerInput,
   TAccountCampaign extends InstructionAccountInput,
+  TAccountTrainerAccess extends InstructionAccountInput,
   TAccountSubmission extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof LABELVAULT_PROGRAM_ADDRESS,
@@ -293,6 +335,7 @@ export function getSubmitAnswerInstruction<
   input: SubmitAnswerInput<
     TAccountTrainer,
     TAccountCampaign,
+    TAccountTrainerAccess,
     TAccountSubmission,
     TAccountSystemProgram
   >,
@@ -308,6 +351,10 @@ export function getSubmitAnswerInstruction<
   ResolvedInstructionAccountMeta<
     TAccountCampaign,
     InstructionAccountInputAddress<TAccountCampaign>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountTrainerAccess,
+    InstructionAccountInputAddress<TAccountTrainerAccess>
   >,
   ResolvedInstructionAccountMeta<
     TAccountSubmission,
@@ -337,6 +384,11 @@ export function getSubmitAnswerInstruction<
       isSigner: false,
       isWritable: true,
     },
+    trainerAccess: {
+      value: input.trainerAccess ?? null,
+      isSigner: false,
+      isWritable: false,
+    },
     submission: {
       value: input.submission ?? null,
       isSigner: false,
@@ -366,6 +418,7 @@ export function getSubmitAnswerInstruction<
     accounts: [
       getAccountMeta("trainer", accounts.trainer),
       getAccountMeta("campaign", accounts.campaign),
+      getAccountMeta("trainerAccess", accounts.trainerAccess),
       getAccountMeta("submission", accounts.submission),
       getAccountMeta("systemProgram", accounts.systemProgram),
     ],
@@ -382,6 +435,10 @@ export function getSubmitAnswerInstruction<
     ResolvedInstructionAccountMeta<
       TAccountCampaign,
       InstructionAccountInputAddress<TAccountCampaign>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountTrainerAccess,
+      InstructionAccountInputAddress<TAccountTrainerAccess>
     >,
     ResolvedInstructionAccountMeta<
       TAccountSubmission,
@@ -402,8 +459,9 @@ export type ParsedSubmitAnswerInstruction<
   accounts: {
     trainer: TAccountMetas[0];
     campaign: TAccountMetas[1];
-    submission: TAccountMetas[2];
-    systemProgram: TAccountMetas[3];
+    trainerAccess: TAccountMetas[2];
+    submission: TAccountMetas[3];
+    systemProgram: TAccountMetas[4];
   };
   data: SubmitAnswerInstructionData;
 };
@@ -416,12 +474,12 @@ export function parseSubmitAnswerInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedSubmitAnswerInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 4) {
+  if (instruction.accounts.length < 5) {
     throw new SolanaError(
       SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS,
       {
         actualAccountMetas: instruction.accounts.length,
-        expectedAccountMetas: 4,
+        expectedAccountMetas: 5,
       },
     );
   }
@@ -436,6 +494,7 @@ export function parseSubmitAnswerInstruction<
     accounts: {
       trainer: getNextAccount(),
       campaign: getNextAccount(),
+      trainerAccess: getNextAccount(),
       submission: getNextAccount(),
       systemProgram: getNextAccount(),
     },

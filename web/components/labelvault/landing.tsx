@@ -29,7 +29,7 @@ const roles = [
     seat: "Campaigns",
     icon: Layers3,
     title: "Turn feedback into training data.",
-    description: "Browse funded tasks and choose a prompt. Write your label and explain which words in the original text support your decision.",
+    description: "Browse funded tasks and ask the campaign owner to approve your trainer wallet. Choose a prompt, write your label, and explain the evidence behind it.",
     detail: "Sign your answer and follow the review. When the answer settles, your wallet receives the reward.",
     action: "Find tasks",
     screenshot: "labeling",
@@ -56,9 +56,9 @@ const questions = [
   ["What kinds of data can I label?", "LabelVault supports text prompts and written answers. You can ask trainers to classify a product review, route a support ticket to the right team, or compare two replies and explain which one better answers a question."],
   ["Do I need a wallet to try LabelVault?", "You can browse the workspace screenshots and estimate a budget here without signing anything. To open the workspace, connect a Solana wallet and sign a one-time message. Funding, submissions and votes each require a separate transaction."],
   ["What can I upload?", "Add up to " + MAX_TASKS + " text prompts per campaign. Use a CSV column named prompt, a prompt field on each JSONL line, or paste one prompt per line. The import screen points out rows that need fixing."],
-  ["What if the reviewers disagree?", "A third reviewer breaks the tie. Two matching votes decide whether the answer passes. Trainers cannot review their own submissions. Only the two reviewers who match the verdict can claim fees, even when they reject an answer."],
+  ["What if the reviewers disagree?", "A third reviewer breaks the tie. Two matching votes decide whether the answer passes. Trainers cannot review their own submissions. The two approving reviewers earn fees after accepted work settles. Rejected work pays no fees and returns the task budget to its owner."],
   ["Can an owner reject an accepted answer?", "Yes. The owner can preview the answer and reject it with a reason before the window closes. The demo uses 72 hours from acceptance. After that, anyone can submit the settlement transaction for an eligible answer. The owner can then export the full answer."],
-  ["What happens to unused funds?", "Closing stops new submissions and releases the budget for untouched tasks. The owner can withdraw released funds. Escrow keeps enough to cover outstanding reviews, claims and settlements."],
+  ["What happens to unused funds?", "Closing stops new submissions and releases the budget for untouched tasks. The owner can withdraw released funds. Unreviewed submissions have a 72-hour deadline. After it passes, anyone can expire the submission and release its budget. Escrow continues to reserve accepted rewards and earned fees."],
   ["What does Solana record?", "The program records campaign terms, votes, token transfers and fingerprints of the content. The app stores prompts, answers and notes off-chain. Each settled JSONL record includes the submission address and answer fingerprint so you can check it against the on-chain record."],
 ];
 
@@ -134,7 +134,7 @@ function About() {
         <span><ShieldCheck size={20} /></span>
         <div>
           <h3>Reviewers decide independently</h3>
-          <p>Two matching votes decide the verdict. If the first two reviewers disagree, a third breaks the tie. The two who agree can each claim a fee.</p>
+          <p>Two matching votes decide the verdict. If the first two reviewers disagree, a third breaks the tie. The two approving reviewers can claim fees after the answer settles.</p>
         </div>
       </li>
       <li>
@@ -209,7 +209,7 @@ function Pricing({ onEnter }: { onEnter: Enter }) {
       <dl className="lv-receipt">
         {allocations.map(([name, bps, amount]) => <div key={name}><dt>{name} <span>{bps / 100}%</span></dt><dd>{tokens(amount)} TEST</dd></div>)}
       </dl>
-      <p>Each matching reviewer can claim {tokens(quote.reviewFee)} TEST. The owner can withdraw the remaining {tokens(quote.reviewFee)} TEST from the reviewer reserve per task.</p>
+      <p>After settlement, each approving reviewer can claim {tokens(quote.reviewFee)} TEST. The owner can withdraw the remaining {tokens(quote.reviewFee)} TEST from the reviewer reserve per task.</p>
       <button className="text-button" onClick={() => onEnter("My campaigns", true)}>Start a new campaign <ArrowUpRight size={16} /></button>
     </div>
   </section>;

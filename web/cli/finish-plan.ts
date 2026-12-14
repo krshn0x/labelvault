@@ -7,26 +7,31 @@ export type CampaignView = { open: boolean; released: bigint; price: bigint; rev
   reward: bigint; treasuryShare: bigint; buybackShare: bigint };
 
 const MATCHING_REVIEWERS = 2n;
-const finalApprove = (status: Status) => status !== Status.RejectedByReviewers;
+const finalApprove = (status: Status) => status === Status.Settled || status === Status.Accepted;
 
 export function planFinish(submissions: ChainSubmission[], reviews: ChainReview[][], now: bigint) {
   const settle: number[] = [];
+  const expire: number[] = [];
   const claim: { taskIndex: number; reviewer: number }[] = [];
   const waiting: { taskIndex: number; windowEnd: bigint; secondsLeft: bigint }[] = [];
   const awaitingReview: number[] = [];
   for (const [taskIndex, submission] of submissions.entries()) {
     if (!submission) continue;
-    if (submission.status === Status.AwaitingReview) { awaitingReview.push(taskIndex); continue; }
+    if (submission.status === Status.AwaitingReview) {
+      if (now >= submission.windowEnd) expire.push(taskIndex);
+      else awaitingReview.push(taskIndex);
+      continue;
+    }
     if (submission.status === Status.Accepted) {
       if (now >= submission.windowEnd) settle.push(taskIndex);
       else waiting.push({ taskIndex, windowEnd: submission.windowEnd, secondsLeft: submission.windowEnd - now });
     }
     for (const [reviewer, review] of (reviews[taskIndex] ?? []).entries()) {
-      if (review && review.approve === finalApprove(submission.status) && !review.feeClaimed) claim.push({ taskIndex, reviewer });
+      if ((submission.status === Status.Settled || settle.includes(taskIndex)) && review && review.approve && !review.feeClaimed) claim.push({ taskIndex, reviewer });
     }
   }
-  const cleanupReady = !settle.length && !claim.length && !waiting.length && !awaitingReview.length;
-  return { settle, claim, waiting, awaitingReview, cleanupReady };
+  const cleanupReady = !expire.length && !settle.length && !claim.length && !waiting.length && !awaitingReview.length;
+  return { expire, settle, claim, waiting, awaitingReview, cleanupReady };
 }
 
 /** The escrow balance the program must still hold for this campaign (REQ-58), excluding unsolicited deposits. */
@@ -36,6 +41,7 @@ export function expectedEscrow(campaign: CampaignView, submissions: ChainSubmiss
     if (!submission) { if (campaign.open) owed += campaign.price; continue; }
     if (submission.status === Status.AwaitingReview) { owed += campaign.price; continue; }
     if (submission.status === Status.Accepted) owed += campaign.reward + campaign.treasuryShare + campaign.buybackShare;
+    if (!finalApprove(submission.status)) continue;
     const claimed = BigInt((reviews[taskIndex] ?? []).filter(review =>
       review && review.approve === finalApprove(submission.status) && review.feeClaimed).length);
     owed += (MATCHING_REVIEWERS - claimed) * campaign.reviewFee;

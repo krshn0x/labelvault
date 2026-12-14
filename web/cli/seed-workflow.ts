@@ -73,6 +73,9 @@ export async function seedCampaign(f: Fixture, site: string | null, checkpoint: 
     return true;
   }, async () => c.create());
 
+  if (!await f.ledger.trainerAccess(c.campaign, trainer.address)) {
+    await f.transact(owner, "Approve campaign trainer", [await c.approveTrainer()]);
+  }
   const submissions = [];
   for (const [index, answer] of answers.entries()) {
     const task = { campaign: c.campaign, taskIndex: index };

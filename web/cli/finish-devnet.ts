@@ -75,6 +75,9 @@ async function view() {
 const target = { campaign: c.campaign };
 let current = await view();
 let plan = planFinish(current.submissions, current.reviews, current.now);
+for (const taskIndex of plan.expire) {
+  await act(`Expire unreviewed task ${taskIndex}`, payer, apis?.owner, { kind: "expire", ...target, taskIndex }, async () => [c.expire(taskIndex, payer)]);
+}
 for (const taskIndex of plan.settle) {
   assert.equal(current.submissions[taskIndex]?.trainer, ids.trainer.address, `Task ${taskIndex} was submitted by another trainer`);
   await act(`Settle task ${taskIndex}`, payer, apis?.owner, { kind: "settle", ...target, taskIndex }, () => c.settle(taskIndex));

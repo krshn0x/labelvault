@@ -10,6 +10,7 @@ const BASIS_POINTS: u128 = 10_000;
 const MATCHING_REVIEWERS: u64 = 2;
 const MAX_REVIEWERS: u64 = 3;
 const MAX_WINDOW: i64 = 30 * 24 * 60 * 60;
+const REVIEW_WINDOW: i64 = 72 * 60 * 60;
 
 #[program]
 pub mod labelvault {
@@ -25,6 +26,12 @@ pub mod labelvault {
         treasury_wallet: Pubkey,
         buyback_wallet: Pubkey,
     ) -> Result<()> {
+        require_keys_neq!(
+            treasury_wallet,
+            Pubkey::default(),
+            VaultError::InvalidWallet
+        );
+        require_keys_neq!(buyback_wallet, Pubkey::default(), VaultError::InvalidWallet);
         let shares = [trainer_bps, reviewer_bps, treasury_bps, buyback_bps];
         require!(
             shares.into_iter().map(u32::from).sum::<u32>() == BASIS_POINTS as u32,
@@ -56,6 +63,60 @@ pub mod labelvault {
             reviewer: ctx.accounts.reviewer.key(),
             bump: ctx.bumps.reviewer_profile,
         });
+        Ok(())
+    }
+
+    pub fn revoke_reviewer(_ctx: Context<RevokeReviewer>) -> Result<()> {
+        Ok(())
+    }
+
+    // Both admins sign the handover, preventing accidental transfer to an inaccessible key.
+    pub fn rotate_config(
+        ctx: Context<RotateConfig>,
+        treasury_wallet: Pubkey,
+        buyback_wallet: Pubkey,
+    ) -> Result<()> {
+        require_keys_neq!(
+            treasury_wallet,
+            Pubkey::default(),
+            VaultError::InvalidWallet
+        );
+        require_keys_neq!(buyback_wallet, Pubkey::default(), VaultError::InvalidWallet);
+        ctx.accounts.config.admin = ctx.accounts.new_admin.key();
+        ctx.accounts.config.treasury_wallet = treasury_wallet;
+        ctx.accounts.config.buyback_wallet = buyback_wallet;
+        Ok(())
+    }
+
+    pub fn approve_trainer(ctx: Context<ApproveTrainer>) -> Result<()> {
+        require!(
+            ctx.accounts.campaign.status == CampaignStatus::Open,
+            VaultError::CampaignClosed
+        );
+        ctx.accounts.trainer_access.set_inner(TrainerAccess {
+            campaign: ctx.accounts.campaign.key(),
+            trainer: ctx.accounts.trainer.key(),
+            bump: ctx.bumps.trainer_access,
+        });
+        Ok(())
+    }
+
+    pub fn revoke_trainer(_ctx: Context<RevokeTrainer>) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn expire_submission(ctx: Context<ExpireSubmission>) -> Result<()> {
+        require!(
+            ctx.accounts.submission.status == SubmissionStatus::AwaitingReview,
+            VaultError::VerdictFinal
+        );
+        require!(
+            Clock::get()?.unix_timestamp >= ctx.accounts.submission.window_end,
+            VaultError::ReviewWindowOpen
+        );
+        let price = ctx.accounts.campaign.price;
+        ctx.accounts.campaign.release(price)?;
+        ctx.accounts.submission.status = SubmissionStatus::Expired;
         Ok(())
     }
 
@@ -151,7 +212,10 @@ pub mod labelvault {
             status: SubmissionStatus::AwaitingReview,
             approvals: 0,
             rejections: 0,
-            window_end: 0,
+            window_end: Clock::get()?
+                .unix_timestamp
+                .checked_add(REVIEW_WINDOW)
+                .ok_or(VaultError::Arithmetic)?,
             reason_hash: [0; 32],
             bump: ctx.bumps.submission,
         });
@@ -167,10 +231,19 @@ pub mod labelvault {
         let a = ctx.accounts;
         let s = &mut a.submission;
         require_keys_neq!(s.trainer, a.reviewer.key(), VaultError::CannotReviewOwnWork);
+        require_keys_neq!(
+            a.campaign.owner,
+            a.reviewer.key(),
+            VaultError::CannotReviewOwnWork
+        );
         require!((1..=5).contains(&rating), VaultError::InvalidRating);
         require!(
             s.status == SubmissionStatus::AwaitingReview,
             VaultError::VerdictFinal
+        );
+        require!(
+            Clock::get()?.unix_timestamp < s.window_end,
+            VaultError::ReviewWindowEnded
         );
         let votes = if approve {
             &mut s.approvals
@@ -199,6 +272,7 @@ pub mod labelvault {
                     .ok_or(VaultError::Arithmetic)?;
             } else {
                 s.status = SubmissionStatus::RejectedByReviewers;
+                release = campaign.price;
             }
             campaign.release(release)?;
         }
@@ -224,7 +298,16 @@ pub mod labelvault {
             Clock::get()?.unix_timestamp < a.submission.window_end,
             VaultError::WindowEnded
         );
-        let release = a.campaign.settlement_total()?;
+        let release = a
+            .campaign
+            .settlement_total()?
+            .checked_add(
+                a.campaign
+                    .review_fee
+                    .checked_mul(MATCHING_REVIEWERS)
+                    .ok_or(VaultError::Arithmetic)?,
+            )
+            .ok_or(VaultError::Arithmetic)?;
         a.campaign.release(release)?;
         a.submission.status = SubmissionStatus::RejectedByOrganization;
         a.submission.reason_hash = reason_hash;
@@ -258,17 +341,11 @@ pub mod labelvault {
 
     pub fn claim_review_fee(ctx: Context<ClaimReviewFee>) -> Result<()> {
         let a = ctx.accounts;
-        let final_approve = match a.submission.status {
-            SubmissionStatus::AwaitingReview => return err!(VaultError::VerdictPending),
-            SubmissionStatus::RejectedByReviewers => false,
-            SubmissionStatus::Accepted
-            | SubmissionStatus::RejectedByOrganization
-            | SubmissionStatus::Settled => true,
-        };
         require!(
-            a.review.approve == final_approve,
-            VaultError::NotMatchingReviewer
+            a.submission.status == SubmissionStatus::Settled,
+            VaultError::VerdictPending
         );
+        require!(a.review.approve, VaultError::NotMatchingReviewer);
         require!(!a.review.fee_claimed, VaultError::AlreadyClaimed);
         pay(
             &a.campaign,
@@ -367,6 +444,14 @@ pub struct ReviewerProfile {
 
 #[account]
 #[derive(InitSpace)]
+pub struct TrainerAccess {
+    pub campaign: Pubkey,
+    pub trainer: Pubkey,
+    pub bump: u8,
+}
+
+#[account]
+#[derive(InitSpace)]
 pub struct Campaign {
     pub owner: Pubkey,
     pub mint: Pubkey,
@@ -441,6 +526,7 @@ pub enum SubmissionStatus {
     RejectedByReviewers,
     RejectedByOrganization,
     Settled,
+    Expired,
 }
 
 #[derive(Accounts)]
@@ -449,7 +535,66 @@ pub struct InitializeConfig<'info> {
     pub admin: Signer<'info>,
     #[account(init, payer = admin, space = 8 + Config::INIT_SPACE, seeds = [b"config"], bump)]
     pub config: Account<'info, Config>,
+    #[account(address = crate::ID, constraint = program.programdata_address()? == Some(program_data.key()) @ VaultError::NotAdmin)]
+    pub program: Program<'info, crate::program::Labelvault>,
+    #[account(constraint = program_data.upgrade_authority_address == Some(admin.key()) @ VaultError::NotAdmin)]
+    pub program_data: Account<'info, ProgramData>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RotateConfig<'info> {
+    pub admin: Signer<'info>,
+    pub new_admin: Signer<'info>,
+    #[account(mut, seeds = [b"config"], bump = config.bump, has_one = admin @ VaultError::NotAdmin)]
+    pub config: Account<'info, Config>,
+}
+
+#[derive(Accounts)]
+pub struct RevokeReviewer<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = admin @ VaultError::NotAdmin)]
+    pub config: Account<'info, Config>,
+    #[account(mut, close = admin, seeds = [b"reviewer", reviewer_profile.reviewer.as_ref()], bump = reviewer_profile.bump)]
+    pub reviewer_profile: Account<'info, ReviewerProfile>,
+}
+
+#[derive(Accounts)]
+pub struct ApproveTrainer<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(seeds = [b"campaign", campaign.owner.as_ref(), &campaign.campaign_id.to_le_bytes()], bump = campaign.bump,
+        has_one = owner @ VaultError::NotCampaignOwner)]
+    pub campaign: Account<'info, Campaign>,
+    /// CHECK: Used only as the approved trainer address and PDA seed.
+    pub trainer: UncheckedAccount<'info>,
+    #[account(init, payer = owner, space = 8 + TrainerAccess::INIT_SPACE,
+        seeds = [b"trainer", campaign.key().as_ref(), trainer.key().as_ref()], bump)]
+    pub trainer_access: Account<'info, TrainerAccess>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RevokeTrainer<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(seeds = [b"campaign", campaign.owner.as_ref(), &campaign.campaign_id.to_le_bytes()], bump = campaign.bump,
+        has_one = owner @ VaultError::NotCampaignOwner)]
+    pub campaign: Account<'info, Campaign>,
+    #[account(mut, close = owner, has_one = campaign,
+        seeds = [b"trainer", campaign.key().as_ref(), trainer_access.trainer.as_ref()], bump = trainer_access.bump)]
+    pub trainer_access: Account<'info, TrainerAccess>,
+}
+
+#[derive(Accounts)]
+pub struct ExpireSubmission<'info> {
+    pub caller: Signer<'info>,
+    #[account(mut, seeds = [b"campaign", campaign.owner.as_ref(), &campaign.campaign_id.to_le_bytes()], bump = campaign.bump)]
+    pub campaign: Account<'info, Campaign>,
+    #[account(mut, has_one = campaign,
+        seeds = [b"submission", campaign.key().as_ref(), &submission.task_index.to_le_bytes()], bump = submission.bump)]
+    pub submission: Account<'info, Submission>,
 }
 
 #[derive(Accounts)]
@@ -473,7 +618,8 @@ pub struct CreateCampaign<'info> {
     pub owner: Signer<'info>,
     #[account(seeds = [b"config"], bump = config.bump)]
     pub config: Account<'info, Config>,
-    #[account(owner = token::ID @ VaultError::UnsupportedToken)]
+    #[account(owner = token::ID @ VaultError::UnsupportedToken,
+        constraint = mint.freeze_authority.is_none() @ VaultError::FreezableMint)]
     pub mint: Account<'info, Mint>,
     #[account(init, payer = owner, space = 8 + Campaign::INIT_SPACE,
         seeds = [b"campaign", owner.key().as_ref(), &campaign_id.to_le_bytes()], bump)]
@@ -495,6 +641,9 @@ pub struct SubmitAnswer<'info> {
     pub trainer: Signer<'info>,
     #[account(mut, seeds = [b"campaign", campaign.owner.as_ref(), &campaign.campaign_id.to_le_bytes()], bump = campaign.bump)]
     pub campaign: Account<'info, Campaign>,
+    #[account(seeds = [b"trainer", campaign.key().as_ref(), trainer.key().as_ref()], bump = trainer_access.bump,
+        has_one = campaign, has_one = trainer)]
+    pub trainer_access: Account<'info, TrainerAccess>,
     #[account(init, payer = trainer, space = 8 + Submission::INIT_SPACE,
         seeds = [b"submission", campaign.key().as_ref(), &task_index.to_le_bytes()], bump)]
     pub submission: Account<'info, Submission>,
@@ -663,4 +812,12 @@ pub enum VaultError {
     EscrowIsPayee,
     #[msg("Arithmetic overflow")]
     Arithmetic,
+    #[msg("Campaign mints must have no freeze authority")]
+    FreezableMint,
+    #[msg("Payout wallets cannot be the default address")]
+    InvalidWallet,
+    #[msg("The review window is still open")]
+    ReviewWindowOpen,
+    #[msg("The review deadline has passed")]
+    ReviewWindowEnded,
 }

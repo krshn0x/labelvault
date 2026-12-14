@@ -10,6 +10,8 @@ This runbook deploys the existing app and API as the Worker `labelvault-devnet`,
 
 `SOLANA_RPC_URL` is never written to `vite.config.ts`, `dist/server/wrangler.json`, a `.env` file or the repository. The public endpoint `api.devnet.solana.com` blocks Worker traffic ("Your IP or provider is blocked from this endpoint"), so a dedicated provider is required. Without the secret the API fails closed with HTTP 503 and does not fall back to another network.
 
+The security update requires the reviewed program build and migration `0002_security_limits.sql`. Read the [remediation and rollout notes](../docs/security-remediation.md) before updating a live deployment.
+
 ## 0. Prerequisites (no Cloudflare access needed)
 
 ```sh
@@ -28,7 +30,7 @@ The command works offline. It creates any missing keypair in a private directory
 | Treasury | `treasury.json` | Candidate `LABELVAULT_TREASURY` payout wallet | `5jrnymU5omm411xjUv88R1ribR25peXzBC5ZCBES8rDo` |
 | Buyback | `buyback.json` | Candidate `LABELVAULT_BUYBACK` payout wallet | `Bw5Mcme8YMPTtFtyvvS6yUdqAmxdWCjTvgC6mC7NBChV` |
 
-None of these accounts exists on devnet yet and none is funded. The mint is created by the session-1 seed. Treasury and buyback need no SOL to receive payouts: settlement creates their token accounts and the caller pays. They only need SOL later to move those tokens. The treasury and buyback keys are never passed to the config automatically; the seed still requires `LABELVAULT_TREASURY` and `LABELVAULT_BUYBACK` explicitly, because the config cannot be changed after initialization.
+None of these accounts exists on devnet yet and none is funded. The mint is created by the session-1 seed. Treasury and buyback need no SOL to receive payouts: settlement creates their token accounts and the caller pays. They only need SOL later to move those tokens. The treasury and buyback keys are never passed to the config automatically; the seed still requires `LABELVAULT_TREASURY` and `LABELVAULT_BUYBACK` explicitly, so the initial destinations can be reviewed before signing. Later rotation requires the current admin, and an admin handover also requires the new admin signature.
 
 ## 1. Sign in to Cloudflare (you)
 
@@ -66,7 +68,7 @@ npx wrangler d1 migrations apply DB --remote --config dist/server/wrangler.json
 npx wrangler d1 migrations list DB --remote --config dist/server/wrangler.json
 ```
 
-The first listing must show exactly `0000_sour_eternals.sql` and `0001_special_ulik.sql` as pending on the new, empty database. The last listing must report no migrations to apply. Wrangler records applied files in the `d1_migrations` table, so a rerun never replays them.
+The first listing must show `0000_sour_eternals.sql`, `0001_special_ulik.sql` and `0002_security_limits.sql` as pending on the new, empty database. The last listing must report no migrations to apply. Wrangler records applied files in the `d1_migrations` table, so a rerun never replays them.
 
 ## 5. Deploy the Worker [approval]
 
@@ -116,17 +118,17 @@ Rebuild with the same three variables and run `npx wrangler deploy --config dist
 
 ## Before initializing the protocol (manual confirmation)
 
-Cloudflare deployment and on-chain initialization are separate steps. `initialize_config` is permanent and permissionless: whoever signs it first becomes admin, and the treasury and buyback wallets can never be changed. Confirm each item below before approving the session-1 seed.
+Cloudflare deployment and on-chain initialization are separate steps. `initialize_config` requires the deployed program’s current upgrade authority as signer. Admin and payout wallets can later be rotated with `rotate_config`, which requires both the current and new admins to sign. Shares and approval window remain fixed. Confirm each item below before approving the session-1 seed.
 
 | Item | Current value | What to confirm |
 | --- | --- | --- |
-| Admin and campaign owner | `HvG242XHR2QFBai1vwJDPBNuW64ssp43LhFJgV9dn5pg` (proposed admin) | That you control this key and intend it to be the permanent admin. Nothing in the repository names an intended admin. |
+| Admin and campaign owner | `HvG242XHR2QFBai1vwJDPBNuW64ssp43LhFJgV9dn5pg` (proposed admin) | That you control this key and that it is the current program upgrade authority. An unrelated wallet cannot initialize configuration. |
 | Program upgrade authority | `DsDDDEA5Q9mnJSj2HB51Pc1UCEDrmGGbCc2CdaQYJmmJ` | Verify who controls this key. The upgrade authority can replace the deployed program. The verified binary has SHA-256 `941a1fa30caa08b45532487497d03e265703357eac483b5d7cd4d3a3d8b3f9a7`. |
 | Treasury | Generated `5jrnymU5omm411xjUv88R1ribR25peXzBC5ZCBES8rDo`, or a wallet of your choice | The exact address to pass as `LABELVAULT_TREASURY` |
 | Buyback | Generated `Bw5Mcme8YMPTtFtyvvS6yUdqAmxdWCjTvgC6mC7NBChV`, or a wallet of your choice | The exact address to pass as `LABELVAULT_BUYBACK` |
 | Config account | `7AyBzaYkXh27X4NmJBnDENBpiw8TfrgVFPvwJAGsopoD` must not exist | `solana account 7AyBzaYkXh27X4NmJBnDENBpiw8TfrgVFPvwJAGsopoD --url devnet` reports `AccountNotFound` immediately before initializing |
 
-After initialization, check that the on-chain admin, treasury and buyback equal the values above. If anyone else initialized first, this program ID cannot be used for the demo.
+After initialization, check that the on-chain admin, treasury and buyback equal the values above. If the configuration belongs to another admin, resolve control before continuing.
 
 ## Recover an interrupted demo
 

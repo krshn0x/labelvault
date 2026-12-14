@@ -22,7 +22,7 @@ test("session 2 settles only expired acceptances and claims only matching, uncla
     sub(2, Status.RejectedByOrganization),     // split review, tiebreak, owner rejection
     sub(3, Status.RejectedByReviewers),
     sub(4, Status.Settled),
-    sub(5, Status.AwaitingReview),
+    sub(5, Status.AwaitingReview, 5000n),
     null,
   ];
   const reviews = [
@@ -39,8 +39,7 @@ test("session 2 settles only expired acceptances and claims only matching, uncla
   assert.deepEqual(plan.waiting, [{ taskIndex: 1, windowEnd: 1_200n, secondsLeft: 200n }]);
   assert.deepEqual(plan.awaitingReview, [5]);
   assert.deepEqual(plan.claim, [
-    { taskIndex: 0, reviewer: 0 }, { taskIndex: 0, reviewer: 1 }, { taskIndex: 1, reviewer: 0 },
-    { taskIndex: 2, reviewer: 0 }, { taskIndex: 2, reviewer: 2 }, { taskIndex: 3, reviewer: 0 },
+    { taskIndex: 0, reviewer: 0 }, { taskIndex: 0, reviewer: 1 },
   ]);
   assert.equal(plan.cleanupReady, false);
 });
@@ -49,15 +48,23 @@ test("a rerun after every action finished plans nothing and allows cleanup", () 
   const submissions = [sub(0, Status.Settled), sub(1, Status.RejectedByOrganization), null];
   const reviews = [[review(true, true), review(true, true)], [review(true, true), review(false), review(true, true)], []];
   assert.deepEqual(planFinish(submissions, reviews, 5_000n),
-    { settle: [], claim: [], waiting: [], awaitingReview: [], cleanupReady: true });
+    { expire: [], settle: [], claim: [], waiting: [], awaitingReview: [], cleanupReady: true });
+});
+
+test("unreviewed submissions expire at their deadline without refunding finalized tasks", () => {
+  const plan = planFinish([sub(0, Status.AwaitingReview, 1000n), sub(1, Status.AwaitingReview, 1001n),
+    sub(2, Status.Expired)], [], 1000n);
+  assert.deepEqual(plan.expire, [0]);
+  assert.deepEqual(plan.awaitingReview, [1]);
+  assert.equal(plan.cleanupReady, false);
 });
 
 test("expected escrow matches the program's release rules", () => {
   // Deposit 3 × 2,500,000. Task 0 accepted; task 2 accepted then owner-rejected, one fee claimed.
   const submissions = [sub(0, Status.Accepted), null, sub(2, Status.RejectedByOrganization)];
   const reviews = [[review(true), review(true)], [], [review(true, true), review(false), review(true)]];
-  const released = 250_000n + 2_000_000n;
-  assert.equal(expectedEscrow({ ...campaign, released }, submissions, reviews), 7_500_000n - 250_000n);
+  const released = 250_000n + 2_500_000n;
+  assert.equal(expectedEscrow({ ...campaign, released }, submissions, reviews), 7_500_000n);
   // After settling task 0, claiming every fee, closing and withdrawing, nothing is owed.
   const done = [sub(0, Status.Settled), null, sub(2, Status.RejectedByOrganization)];
   const claimed = [[review(true, true), review(true, true)], [], [review(true, true), review(false), review(true, true)]];

@@ -77,6 +77,7 @@ await assert.rejects(anon.exportLabels(exportQuery), error => error instanceof S
 await assert.rejects(outsiderApi.exportLabels(exportQuery), error => error instanceof SiteError && error.code === 403);
 
 const answer = "Positive. The synthetic customer liked the fit and battery life. PRIVATE_SYNTHETIC_END";
+await ownerApi.sign(owner, { kind: "approveTrainer", campaign: campaign.campaign, trainer: trainer.address }, [await campaign.approveTrainer()]);
 const answerDraft = await trainerApi.stage({ kind: "answer", ...apiTask, body: answer });
 const incorrect = await trainerApi.stage({ kind: "answer", ...apiTask, body: "Different content that was never signed" });
 await assert.rejects(trainerApi.publish(answerDraft.id, false), e => e instanceof SiteError && e.code === 409);
@@ -130,7 +131,7 @@ await f.travel(accepted.windowEnd + 10n);
 const settlement = await outsiderApi.sign(caller, { kind: "settle", ...apiTask }, await campaign.settle(0));
 const settledCampaign = (await ownerApi.request<Detail>(undefined, query)).detail;
 assert.deepEqual(settledCampaign.progress, { total: 3, unsubmitted: 1, awaitingReview: 0, accepted: 0,
-  rejectedByReviewers: 0, rejectedByOrganization: 1, settled: 1 });
+  rejectedByReviewers: 0, rejectedByOrganization: 1, settled: 1, expired: 0 });
 assert.deepEqual(await ownerApi.exportLabels(exportQuery), { settled: 1, exported: 1, rows: [{
   campaign: campaign.campaign, taskIndex: 0, prompt: prompts[0], submission: campaign.keys[0],
   answerFingerprint: hex(accepted.answerHash), answer,
@@ -141,8 +142,8 @@ assert.equal((await view(firstApi))?.canClaim, true);
 await firstApi.sign(one, { kind: "claim", ...apiTask }, await campaign.claim(0, one));
 assert.equal((await view(firstApi))?.canClaim, false);
 await secondApi.sign(two, { kind: "claim", ...apiTask }, await campaign.claim(0, two));
-await firstApi.sign(one, { kind: "claim", ...rejectedTask }, await campaign.claim(1, one));
-await thirdApi.sign(three, { kind: "claim", ...rejectedTask }, await campaign.claim(1, three));
+await assert.rejects(firstApi.sign(one, { kind: "claim", ...rejectedTask }, await campaign.claim(1, one)));
+await assert.rejects(thirdApi.sign(three, { kind: "claim", ...rejectedTask }, await campaign.claim(1, three)));
 await ownerApi.sign(owner, { kind: "close", campaign: campaign.campaign }, [campaign.close()]);
 await ownerApi.sign(owner, { kind: "withdraw", campaign: campaign.campaign }, [await ensureAta(owner, owner.address, f.mint), campaign.withdraw()]);
 assert.equal(await f.balance(campaign.escrow), 0n);

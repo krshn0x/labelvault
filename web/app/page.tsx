@@ -13,7 +13,7 @@ import { ApiError, errorMessage, formatRemainingWindow, formatUnits as units, sh
   SOLANA_CHAIN as chain, explorerUrl as explorer, vaultRequest as request,
   type Account, type Provider, type VaultState as State, type WalletConnection, type WorkspaceSeat } from "@/components/labelvault/types";
 
-const states = ["Awaiting review", "Accepted", "Reviewer rejection", "Owner rejection", "Settled"];
+const states = ["Awaiting review", "Accepted", "Reviewer rejection", "Owner rejection", "Settled", "Review expired"];
 const views = [
   { seat: "Campaigns", slug: "work", label: "Find work", icon: Layers3 },
   { seat: "My campaigns", slug: "campaigns", label: "My campaigns", icon: Database },
@@ -91,11 +91,13 @@ export default function Home() {
   const [funding, setFunding] = useState(false);
   const [closeOpen, setCloseOpen] = useState(false);
   const sessionWallet = state?.wallet;
+  const requestCursor = useRef<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
 
   async function refresh(campaign = locationRef.current.selection, index = locationRef.current.task) {
     const version = ++readVersion.current;
     const params = new URLSearchParams();
+    if (requestCursor.current) params.set("requestAfter", requestCursor.current);
     if (campaign) params.set("campaign", campaign);
     if (campaign && index !== null) params.set("task", String(index));
     setLoading(true);
@@ -414,13 +416,27 @@ export default function Home() {
                 <label>Reviewer wallet<input name="reviewer" required placeholder="Solana wallet address" /></label>
                 <button className="button primary" disabled={busy}>Approve reviewer <ShieldCheck size={16} /></button>
               </form>
+              <form className="form inline" onSubmit={e => { e.preventDefault(); transact("revokeReviewer", { reviewer: value(e, "reviewer") }); }}>
+                <label>Reviewer wallet to revoke<input name="reviewer" required /></label>
+                <button className="button outline" disabled={busy}>Revoke reviewer</button>
+              </form>
+              <form className="form stack" onSubmit={e => { e.preventDefault(); transact("rotatePayees", { treasury: value(e, "treasury"), buyback: value(e, "buyback") }); }}>
+                <h2>Payout destinations</h2><p className="muted">Changes apply to future settlements, including existing campaigns.</p>
+                <label>Treasury wallet<input name="treasury" required defaultValue={state.config.treasuryWallet} /></label>
+                <label>Buyback wallet<input name="buyback" required defaultValue={state.config.buybackWallet} /></label>
+                <button className="button outline" disabled={busy}>Update payout wallets</button>
+              </form>
               <h2>Access requests</h2>
               {state.pendingRequests?.length ? state.pendingRequests.map(item => <div className="row" key={item.wallet}>
-                <Address value={item.wallet} /><button className="button outline" disabled={busy} onClick={() => transact("approve", { reviewer: item.wallet })}>Approve</button>
-              </div>) : <p className="muted">No pending access requests.</p>}
+                <Address value={item.wallet} /><button className="button quiet" disabled={busy} onClick={() => void run(async () => {
+                  await request({ op: "dismissReviewRequest", wallet: item.wallet }); await refresh();
+                })}>Dismiss</button><button className="button outline" disabled={busy} onClick={() => transact("approve", { reviewer: item.wallet })}>Approve</button>
+              </div>) : <p className="muted">No pending access requests on this page.</p>}
+              <div className="actions"><button className="button quiet" disabled={busy} onClick={() => { requestCursor.current = null; void refresh(); }}>First page</button>
+                {state.nextRequestCursor && <button className="button outline" disabled={busy} onClick={() => { requestCursor.current = state.nextRequestCursor!; void refresh(); }}>Next requests</button>}</div>
             </>}
           </> : <form className="form stack" onSubmit={e => { e.preventDefault(); transact("setup", { treasury: value(e, "treasury"), buyback: value(e, "buyback") }); }}>
-            <p className="notice">Setup permanently records the signer and both payout wallets. Confirm the addresses with the project team before signing.</p>
+            <p className="notice">Only the program upgrade authority can initialize configuration. Confirm both payout addresses with the project team before signing.</p>
             <p>Trainer 40% · Reviewer 30% · Treasury 15% · Buyback 15% · 72-hour approval window</p>
             <label>Treasury wallet<input name="treasury" required /></label><label>Buyback wallet<input name="buyback" required /></label>
             <button className="button primary" disabled={busy}>Initialize configuration</button>
@@ -455,7 +471,7 @@ export default function Home() {
                 <div className="lv-progress-labels">
                   <span>{detail.progress.unsubmitted} {detail.status === CampaignStatus.Closed ? "unsubmitted" : "open"}</span><span>{detail.progress.awaitingReview} in review</span>
                   <span>{detail.progress.accepted} accepted</span><span>{detail.progress.rejectedByReviewers + detail.progress.rejectedByOrganization} rejected</span>
-                  <span>{detail.progress.settled} settled</span>
+                  <span>{detail.progress.settled} settled</span><span>{detail.progress.expired} expired</span>
                 </div>
               </div>
               <div className="line owner-controls"><span className="muted">Token base units · <Address value={detail.mint} label="Mint" /></span>
@@ -467,6 +483,14 @@ export default function Home() {
                     onClick={() => transact("withdraw", { campaign: detail.address })}>Withdraw released funds</button>
                 </div>}
               </div>
+              {owner && <form className="form inline" onSubmit={e => { e.preventDefault(); transact("approveTrainer", { campaign: detail.address, trainer: value(e, "trainer") }); }}>
+                <label>Trainer wallet<input name="trainer" required placeholder="Approve a trainer for this campaign" /></label>
+                <button className="button outline" disabled={busy}>Approve trainer</button>
+              </form>}
+              {owner && <form className="form inline" onSubmit={e => { e.preventDefault(); transact("revokeTrainer", { campaign: detail.address, trainer: value(e, "trainer") }); }}>
+                <label>Trainer wallet to revoke<input name="trainer" required /></label>
+                <button className="button quiet" disabled={busy}>Revoke trainer</button>
+              </form>}
               {owner && closeOpen && <div className="notice lv-close"><div>
                 <strong>Close this campaign?</strong>
                 <p>{units(BigInt(detail.price) * BigInt(detail.taskCount - detail.submittedCount))} base units for unsubmitted tasks will become withdrawable. Submitted tasks stay reserved.</p></div>
@@ -487,10 +511,11 @@ export default function Home() {
                 {task === null || !taskReady ? <div className="empty"><FileText size={28} /><h2>{loading ? "Loading task…" : task === null ? "Select a task" : "Task unavailable"}</h2><p>{task === null ? "Open a task to see its prompt and verified submission state." : "Refresh or select another task."}</p></div> : <>
                   <div className="line"><h2>Task {task + 1}</h2><Status status={current?.status ?? null} closed={detail.status === CampaignStatus.Closed} /></div>
                   <div className="prompt"><span>DATASET PROMPT</span><p>{detail.prompts[task]}</p></div>
-                  {!current && detail.status === CampaignStatus.Open && <form className="form stack" onSubmit={e => {
+                  {!current && detail.status === CampaignStatus.Open && detail.trainerApproved && <form className="form stack" onSubmit={e => {
                     e.preventDefault(); submitDraft({ kind: "answer", ...context, body: value(e, "answer") });
                   }}><label>Your answer<textarea required maxLength={8000} rows={5} name="answer" /></label>
                     <button className="button primary" disabled={busy}>Submit answer <ArrowRight size={16} /></button></form>}
+                  {!current && !detail.trainerApproved && <p className="notice">The campaign owner must approve your wallet before you can submit work.</p>}
                   {current && <>
                     <div className="task-proof">
                       <Address value={current.key} label="Submission on Solana" />
@@ -518,6 +543,10 @@ export default function Home() {
                       <button className="button outline" disabled={busy}>Reject submission</button></form>}
                     {current.status === SubmissionStatus.Accepted && !windowOpen &&
                       <button className="button primary" disabled={busy} onClick={() => transact("settle", context)}>Settle submission <ArrowDownLeft size={16} /></button>}
+                    {current.status === SubmissionStatus.AwaitingReview && <div className="notice">
+                      <p>Review deadline {new Date(Number(current.windowEnd) * 1000).toLocaleString()}. Unreviewed work can be expired after this time to release the task budget.</p>
+                      {now >= Number(current.windowEnd) * 1000 && <button className="button outline" disabled={busy} onClick={() => transact("expire", context)}>Release expired task budget</button>}
+                    </div>}
                     {current.canClaim && <button className="button primary" disabled={busy} onClick={() => transact("claim", context)}>Claim {units(detail.reviewFee)} base units</button>}
                     {current.claimed && <p className="muted">Review fee claimed.</p>}
                     {current.notes.length > 0 && <div className="answer"><h3>Review notes</h3>{current.notes.map((item, i) =>
@@ -538,11 +567,14 @@ export default function Home() {
           </section>}
         </>}
         {!!state.drafts?.length && <section className="panel stack drafts">
-          <h2>Saved content</h2>
+          <h2>Saved content</h2><p className="muted">Unpublished drafts expire after seven days. Keep a copy while awaiting publication.</p>
           {state.drafts.map(draft => <div className="row" key={draft.id}>
             <span>{draft.kind[0].toUpperCase() + draft.kind.slice(1)} · {short(draft.campaign)}{draft.taskIndex === null ? "" : ` · Task ${draft.taskIndex + 1}`}</span>
             <div className="actions">
               {receipts[draft.id] && <a className="button quiet" href={explorer(`tx/${receipts[draft.id]}`)} target="_blank" rel="noreferrer">Receipt <ArrowUpRight size={13} /></a>}
+              <button className="button quiet" disabled={busy} onClick={() => void run(async () => {
+                await request({ op: "discardDraft", id: draft.id }); await refresh();
+              })}>Discard draft</button>
               <button className="button quiet" disabled={busy} onClick={() => retryPublication(draft.id, receipts[draft.id])}>Retry publication</button>
               {!receipts[draft.id] && <button className="button outline" disabled={busy} onClick={() => void run(async () => {
                 try { await request({ op: "publish", id: draft.id }); }

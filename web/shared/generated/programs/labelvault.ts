@@ -40,6 +40,7 @@ import {
   getReviewCodec,
   getReviewerProfileCodec,
   getSubmissionCodec,
+  getTrainerAccessCodec,
   type Campaign,
   type CampaignArgs,
   type Config,
@@ -50,44 +51,66 @@ import {
   type ReviewerProfileArgs,
   type Submission,
   type SubmissionArgs,
+  type TrainerAccess,
+  type TrainerAccessArgs,
 } from "../accounts";
 import {
   getApproveReviewerInstructionAsync,
+  getApproveTrainerInstructionAsync,
   getClaimReviewFeeInstruction,
   getCloseCampaignInstruction,
   getCreateCampaignInstructionAsync,
+  getExpireSubmissionInstruction,
   getInitializeConfigInstructionAsync,
   getRejectSubmissionInstruction,
+  getRevokeReviewerInstructionAsync,
+  getRevokeTrainerInstruction,
+  getRotateConfigInstructionAsync,
   getSettleSubmissionInstructionAsync,
   getSubmitAnswerInstructionAsync,
   getSubmitReviewInstructionAsync,
   getWithdrawReleasedInstruction,
   parseApproveReviewerInstruction,
+  parseApproveTrainerInstruction,
   parseClaimReviewFeeInstruction,
   parseCloseCampaignInstruction,
   parseCreateCampaignInstruction,
+  parseExpireSubmissionInstruction,
   parseInitializeConfigInstruction,
   parseRejectSubmissionInstruction,
+  parseRevokeReviewerInstruction,
+  parseRevokeTrainerInstruction,
+  parseRotateConfigInstruction,
   parseSettleSubmissionInstruction,
   parseSubmitAnswerInstruction,
   parseSubmitReviewInstruction,
   parseWithdrawReleasedInstruction,
   type ApproveReviewerAsyncInput,
+  type ApproveTrainerAsyncInput,
   type ClaimReviewFeeInput,
   type CloseCampaignInput,
   type CreateCampaignAsyncInput,
+  type ExpireSubmissionInput,
   type InitializeConfigAsyncInput,
   type ParsedApproveReviewerInstruction,
+  type ParsedApproveTrainerInstruction,
   type ParsedClaimReviewFeeInstruction,
   type ParsedCloseCampaignInstruction,
   type ParsedCreateCampaignInstruction,
+  type ParsedExpireSubmissionInstruction,
   type ParsedInitializeConfigInstruction,
   type ParsedRejectSubmissionInstruction,
+  type ParsedRevokeReviewerInstruction,
+  type ParsedRevokeTrainerInstruction,
+  type ParsedRotateConfigInstruction,
   type ParsedSettleSubmissionInstruction,
   type ParsedSubmitAnswerInstruction,
   type ParsedSubmitReviewInstruction,
   type ParsedWithdrawReleasedInstruction,
   type RejectSubmissionInput,
+  type RevokeReviewerAsyncInput,
+  type RevokeTrainerInput,
+  type RotateConfigAsyncInput,
   type SettleSubmissionAsyncInput,
   type SubmitAnswerAsyncInput,
   type SubmitReviewAsyncInput,
@@ -99,6 +122,7 @@ import {
   findReviewerProfilePda,
   findReviewPda,
   findSubmissionPda,
+  findTrainerAccessPda,
 } from "../pdas";
 
 export const LABELVAULT_PROGRAM_ADDRESS =
@@ -110,6 +134,7 @@ export enum LabelvaultAccount {
   Review,
   ReviewerProfile,
   Submission,
+  TrainerAccess,
 }
 
 export function identifyLabelvaultAccount(
@@ -171,6 +196,17 @@ export function identifyLabelvaultAccount(
   ) {
     return LabelvaultAccount.Submission;
   }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([43, 252, 144, 181, 65, 92, 138, 43]),
+      ),
+      0,
+    )
+  ) {
+    return LabelvaultAccount.TrainerAccess;
+  }
   throw new SolanaError(
     SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_ACCOUNT,
     { accountData: data, programName: "labelvault" },
@@ -179,11 +215,16 @@ export function identifyLabelvaultAccount(
 
 export enum LabelvaultInstruction {
   ApproveReviewer,
+  ApproveTrainer,
   ClaimReviewFee,
   CloseCampaign,
   CreateCampaign,
+  ExpireSubmission,
   InitializeConfig,
   RejectSubmission,
+  RevokeReviewer,
+  RevokeTrainer,
+  RotateConfig,
   SettleSubmission,
   SubmitAnswer,
   SubmitReview,
@@ -204,6 +245,17 @@ export function identifyLabelvaultInstruction(
     )
   ) {
     return LabelvaultInstruction.ApproveReviewer;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([108, 47, 60, 105, 204, 27, 105, 199]),
+      ),
+      0,
+    )
+  ) {
+    return LabelvaultInstruction.ApproveTrainer;
   }
   if (
     containsBytes(
@@ -242,6 +294,17 @@ export function identifyLabelvaultInstruction(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([60, 0, 182, 136, 89, 98, 245, 170]),
+      ),
+      0,
+    )
+  ) {
+    return LabelvaultInstruction.ExpireSubmission;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([208, 127, 21, 1, 194, 190, 196, 70]),
       ),
       0,
@@ -259,6 +322,39 @@ export function identifyLabelvaultInstruction(
     )
   ) {
     return LabelvaultInstruction.RejectSubmission;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([159, 153, 146, 152, 237, 3, 43, 123]),
+      ),
+      0,
+    )
+  ) {
+    return LabelvaultInstruction.RevokeReviewer;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([103, 53, 123, 175, 92, 194, 103, 46]),
+      ),
+      0,
+    )
+  ) {
+    return LabelvaultInstruction.RevokeTrainer;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([14, 194, 225, 236, 162, 78, 30, 83]),
+      ),
+      0,
+    )
+  ) {
+    return LabelvaultInstruction.RotateConfig;
   }
   if (
     containsBytes(
@@ -317,6 +413,9 @@ export type ParsedLabelvaultInstruction<
       instructionType: LabelvaultInstruction.ApproveReviewer;
     } & ParsedApproveReviewerInstruction<TProgram>)
   | ({
+      instructionType: LabelvaultInstruction.ApproveTrainer;
+    } & ParsedApproveTrainerInstruction<TProgram>)
+  | ({
       instructionType: LabelvaultInstruction.ClaimReviewFee;
     } & ParsedClaimReviewFeeInstruction<TProgram>)
   | ({
@@ -326,11 +425,23 @@ export type ParsedLabelvaultInstruction<
       instructionType: LabelvaultInstruction.CreateCampaign;
     } & ParsedCreateCampaignInstruction<TProgram>)
   | ({
+      instructionType: LabelvaultInstruction.ExpireSubmission;
+    } & ParsedExpireSubmissionInstruction<TProgram>)
+  | ({
       instructionType: LabelvaultInstruction.InitializeConfig;
     } & ParsedInitializeConfigInstruction<TProgram>)
   | ({
       instructionType: LabelvaultInstruction.RejectSubmission;
     } & ParsedRejectSubmissionInstruction<TProgram>)
+  | ({
+      instructionType: LabelvaultInstruction.RevokeReviewer;
+    } & ParsedRevokeReviewerInstruction<TProgram>)
+  | ({
+      instructionType: LabelvaultInstruction.RevokeTrainer;
+    } & ParsedRevokeTrainerInstruction<TProgram>)
+  | ({
+      instructionType: LabelvaultInstruction.RotateConfig;
+    } & ParsedRotateConfigInstruction<TProgram>)
   | ({
       instructionType: LabelvaultInstruction.SettleSubmission;
     } & ParsedSettleSubmissionInstruction<TProgram>)
@@ -356,6 +467,13 @@ export function parseLabelvaultInstruction<TProgram extends string>(
         ...parseApproveReviewerInstruction(instruction),
       };
     }
+    case LabelvaultInstruction.ApproveTrainer: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: LabelvaultInstruction.ApproveTrainer,
+        ...parseApproveTrainerInstruction(instruction),
+      };
+    }
     case LabelvaultInstruction.ClaimReviewFee: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -377,6 +495,13 @@ export function parseLabelvaultInstruction<TProgram extends string>(
         ...parseCreateCampaignInstruction(instruction),
       };
     }
+    case LabelvaultInstruction.ExpireSubmission: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: LabelvaultInstruction.ExpireSubmission,
+        ...parseExpireSubmissionInstruction(instruction),
+      };
+    }
     case LabelvaultInstruction.InitializeConfig: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -389,6 +514,27 @@ export function parseLabelvaultInstruction<TProgram extends string>(
       return {
         instructionType: LabelvaultInstruction.RejectSubmission,
         ...parseRejectSubmissionInstruction(instruction),
+      };
+    }
+    case LabelvaultInstruction.RevokeReviewer: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: LabelvaultInstruction.RevokeReviewer,
+        ...parseRevokeReviewerInstruction(instruction),
+      };
+    }
+    case LabelvaultInstruction.RevokeTrainer: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: LabelvaultInstruction.RevokeTrainer,
+        ...parseRevokeTrainerInstruction(instruction),
+      };
+    }
+    case LabelvaultInstruction.RotateConfig: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: LabelvaultInstruction.RotateConfig,
+        ...parseRotateConfigInstruction(instruction),
       };
     }
     case LabelvaultInstruction.SettleSubmission: {
@@ -450,6 +596,8 @@ export type LabelvaultPluginAccounts = {
     SelfFetchFunctions<ReviewerProfileArgs, ReviewerProfile>;
   submission: ReturnType<typeof getSubmissionCodec> &
     SelfFetchFunctions<SubmissionArgs, Submission>;
+  trainerAccess: ReturnType<typeof getTrainerAccessCodec> &
+    SelfFetchFunctions<TrainerAccessArgs, TrainerAccess>;
 };
 
 export type LabelvaultPluginInstructions = {
@@ -457,6 +605,11 @@ export type LabelvaultPluginInstructions = {
     input: ApproveReviewerAsyncInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getApproveReviewerInstructionAsync> &
+    SelfPlanAndSendFunctions;
+  approveTrainer: (
+    input: ApproveTrainerAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getApproveTrainerInstructionAsync> &
     SelfPlanAndSendFunctions;
   claimReviewFee: (
     input: ClaimReviewFeeInput,
@@ -473,6 +626,11 @@ export type LabelvaultPluginInstructions = {
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getCreateCampaignInstructionAsync> &
     SelfPlanAndSendFunctions;
+  expireSubmission: (
+    input: ExpireSubmissionInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getExpireSubmissionInstruction> &
+    SelfPlanAndSendFunctions;
   initializeConfig: (
     input: InitializeConfigAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -482,6 +640,21 @@ export type LabelvaultPluginInstructions = {
     input: RejectSubmissionInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getRejectSubmissionInstruction> &
+    SelfPlanAndSendFunctions;
+  revokeReviewer: (
+    input: RevokeReviewerAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getRevokeReviewerInstructionAsync> &
+    SelfPlanAndSendFunctions;
+  revokeTrainer: (
+    input: RevokeTrainerInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getRevokeTrainerInstruction> &
+    SelfPlanAndSendFunctions;
+  rotateConfig: (
+    input: RotateConfigAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getRotateConfigInstructionAsync> &
     SelfPlanAndSendFunctions;
   settleSubmission: (
     input: SettleSubmissionAsyncInput,
@@ -508,6 +681,7 @@ export type LabelvaultPluginInstructions = {
 export type LabelvaultPluginPdas = {
   config: typeof findConfigPda;
   reviewerProfile: typeof findReviewerProfilePda;
+  trainerAccess: typeof findTrainerAccessPda;
   campaign: typeof findCampaignPda;
   submission: typeof findSubmissionPda;
   review: typeof findReviewPda;
@@ -536,12 +710,21 @@ export function labelvaultProgram(
             getReviewerProfileCodec(),
           ),
           submission: addSelfFetchFunctions(client, getSubmissionCodec()),
+          trainerAccess: addSelfFetchFunctions(client, getTrainerAccessCodec()),
         },
         instructions: {
           approveReviewer: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
               getApproveReviewerInstructionAsync(input, {
+                programAddress:
+                  instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          approveTrainer: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getApproveTrainerInstructionAsync(input, {
                 programAddress:
                   instructionConfig?.programAddress ?? config.programAddress,
               }),
@@ -570,6 +753,14 @@ export function labelvaultProgram(
                   instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
+          expireSubmission: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getExpireSubmissionInstruction(input, {
+                programAddress:
+                  instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
           initializeConfig: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
@@ -582,6 +773,30 @@ export function labelvaultProgram(
             addSelfPlanAndSendFunctions(
               client,
               getRejectSubmissionInstruction(input, {
+                programAddress:
+                  instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          revokeReviewer: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getRevokeReviewerInstructionAsync(input, {
+                programAddress:
+                  instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          revokeTrainer: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getRevokeTrainerInstruction(input, {
+                programAddress:
+                  instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          rotateConfig: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getRotateConfigInstructionAsync(input, {
                 programAddress:
                   instructionConfig?.programAddress ?? config.programAddress,
               }),
@@ -627,6 +842,11 @@ export function labelvaultProgram(
             }),
           reviewerProfile: (seeds, pdaConfig) =>
             findReviewerProfilePda(seeds, {
+              programAddress:
+                pdaConfig?.programAddress ?? config.programAddress,
+            }),
+          trainerAccess: (seeds, pdaConfig) =>
+            findTrainerAccessPda(seeds, {
               programAddress:
                 pdaConfig?.programAddress ?? config.programAddress,
             }),

@@ -1,9 +1,8 @@
-import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
 import { createNoopSigner, getAddressEncoder, isSignature, signature, type Address, type Instruction } from "@solana/kit";
 import { fetchMaybeToken, getMintDecoder, getMintSize, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 import { z } from "zod";
-import { getDb } from "@/db";
+import { env, getDb } from "#vault-db";
 import { challenges, content, reviewerRequests, sessions } from "@/db/schema";
 import {
   APPROVAL_WINDOW, asAddress, ata, campaignPda, chain, configPda, encoder, ensureAta,
@@ -469,14 +468,16 @@ export async function GET(request: Request) {
   } catch (error) {
     if (error instanceof RequestError) return response({ error: error.message }, error.status);
     if (error instanceof z.ZodError) return response({ error: "Invalid task selection" }, 400);
-    console.error("Vault read failed", error instanceof Error ? error.message : "unknown");
+    console.error("Vault read failed", error instanceof Error ? error.name : "unknown");
     return response({ error: "Chain or storage is unavailable. Retry to refresh verified data." }, 503);
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const origin = new URL(request.url).origin;
+    // Next.js normalizes loopback URLs to localhost. Match the browser's exact host and port.
+    const url = new URL(request.url);
+    const origin = `${url.protocol}//${request.headers.get("Host") ?? url.host}`;
     if (request.headers.get("Origin") !== origin) throw new RequestError(403, "Invalid request origin");
     if (!request.headers.get("Content-Type")?.startsWith("application/json")) throw new RequestError(415, "Expected JSON");
     const raw = await request.text();
@@ -503,7 +504,7 @@ Expiration Time: ${new Date(expires).toISOString()}`;
     }
     if (input.op === "signIn") {
       const [challenge] = await db.select().from(challenges).where(eq(challenges.id, input.id));
-      if (!challenge || challenge.expires <= Date.now()) throw new RequestError(401, "Sign-in challenge expired");
+      if (!challenge || challenge.expires <= Date.now() || !challenge.message.includes(`\nURI: ${origin}\n`)) throw new RequestError(401, "Sign-in challenge expired");
       const key = await crypto.subtle.importKey("raw", Uint8Array.from(getAddressEncoder().encode(asAddress(challenge.wallet))),
         { name: "Ed25519" }, false, ["verify"]);
       const signature = fromBase64(input.signature);
@@ -558,7 +559,7 @@ Expiration Time: ${new Date(expires).toISOString()}`;
     if (error instanceof RequestError) return response({ error: error.message }, error.status);
     if (error instanceof DatasetError) return response({ error: error.message, issues: error.issues }, 422);
     if (error instanceof SyntaxError || error instanceof z.ZodError) return response({ error: "Check the submitted fields and try again" }, 400);
-    console.error("Vault write failed", error instanceof Error ? error.message : "unknown");
+    console.error("Vault write failed", error instanceof Error ? error.name : "unknown");
     return response({ error: "The request could not be completed. Verify account balances and try again." }, 503);
   }
 }

@@ -24,7 +24,7 @@ npm run test:backend
 npm run demo
 ```
 
-The backend tests cover dataset import, funding arithmetic, review queues, network and identity checks, deployment configuration, and settlement planning. The rehearsal covers all ten program instructions, the approval deadline, and randomized escrow accounting. It loads the compiled program and creates a temporary local payer. Set `LABELVAULT_FUZZ_SEED` to replay a particular sequence. To use a funded test payer on an existing loopback validator, set `LABELVAULT_KEYPAIR` to its keypair file and `LABELVAULT_RPC` to that validator's URL.
+The backend tests cover dataset import, funding arithmetic, review queues, network and identity checks, deployment configuration, settlement planning, and the Vercel API storage and wallet authentication flow. The rehearsal covers all ten program instructions, the approval deadline, and randomized escrow accounting. It loads the compiled program and creates a temporary local payer. Set `LABELVAULT_FUZZ_SEED` to replay a particular sequence. To use a funded test payer on an existing loopback validator, set `LABELVAULT_KEYPAIR` to its keypair file and `LABELVAULT_RPC` to that validator's URL.
 
 ## Test the Worker end to end
 
@@ -48,4 +48,4 @@ Run `npm run check:site` from `web/` in another terminal. The check covers walle
 
 ## Run the hosted devnet demo
 
-Follow the [Cloudflare runbook](../web/DEPLOY-CLOUDFLARE.md) for the D1 binding, RPC secret, live deployment check, and confirmed protocol settings. Run `npm run seed:devnet` from `web/` with the approved payer, identity directory, and site URL. After the recorded acceptance deadline, run `npm run finish:devnet` with the same settings and state file. The scripts record transaction signatures, payouts, escrow balances, and the settled-label export.
+Follow the [Vercel deployment guide](../web/DEPLOY-VERCEL.md) or the [Cloudflare runbook](../web/DEPLOY-CLOUDFLARE.md) to configure storage and the RPC secret and run the live deployment check. Confirm protocol settings before initializing the program. Run `npm run seed:devnet` from `web/` with the approved payer, identity directory, and site URL. After the recorded acceptance deadline, run `npm run finish:devnet` with the same settings and state file. The scripts record transaction signatures, payouts, escrow balances, and the settled-label export.

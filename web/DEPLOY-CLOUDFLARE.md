@@ -101,9 +101,9 @@ Every line must be `PASS`:
 | --- | --- |
 | built Worker config | Name, D1 binding and ID, migrations directory, a single public var, no credential in config |
 | deployed program | The API serves program `5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn` |
-| deployed LABELVAULT_MINT matches build | The UI default and the CLI use the same mint |
-| wallet sign-in and D1 | Sign-In-with-Solana, the `__Host-` session cookie, and the migrated tables all work (a throwaway in-memory wallet signs a message only) |
-| Authenticated Worker RPC read succeeds | The Worker can read devnet using its configured RPC binding. Confirm the secret name independently with Wrangler. |
+| deployed LABELVAULT_MINT matches expected mint | The UI default and the CLI use the same mint |
+| wallet sign-in, replay protection and D1 | Sign-In-with-Solana, the `__Host-` session cookie, and the migrated tables all work (a throwaway in-memory wallet signs a message only) |
+| Authenticated API RPC read succeeds | The Worker can read devnet using its configured RPC binding. Confirm the secret name independently with Wrangler. |
 | protocol config | Reports `not initialized yet` until the approved initialization runs |
 
 If the RPC check fails, run `npx wrangler tail labelvault-devnet` in another terminal and repeat the check. The log line `Solana RPC network mismatch` means the URL is not devnet. `Vault read failed … 8100002` (an HTTP error) usually means a wrong key or a provider that blocks Workers. The secret's value never appears in either message.

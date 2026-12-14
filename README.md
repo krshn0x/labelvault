@@ -13,7 +13,7 @@ The workflow draws inspiration from [ZONEM AI](https://www.zonem.xyz/).
 | Path | Contents |
 | --- | --- |
 | [`programs/labelvault/`](programs/labelvault/) | Anchor program and escrow rules |
-| [`web/`](web/) | Homepage, wallet workspace, Cloudflare Worker API, and D1 migrations |
+| [`web/`](web/) | Homepage, wallet workspace, Vercel and Cloudflare API, and D1 migrations |
 | [`web/cli/`](web/cli/) | Local tests, deployment checks, and the devnet demo |
 | [`docs/testing.md`](docs/testing.md) | Reproducible tests and hosted demo instructions |
 
@@ -24,13 +24,13 @@ flowchart LR
     U["Organization, trainer, or reviewer"] --> W["LabelVault web app"]
     W --> S["Wallet Standard signer"]
     S --> P["Solana devnet · Anchor program"]
-    W --> A["Cloudflare Worker · /api/vault"]
+    W --> A["Next.js on Vercel or Cloudflare Worker · /api/vault"]
     A --> D["D1 · sessions, prompts, answers, notes"]
     A -->|Read finalized accounts| P
     P --> E["SPL token escrow"]
 ```
 
-The program stores campaign terms, submissions, reviewer votes, and content fingerprints. The Worker checks finalized accounts before publishing matching content from D1. The campaign owner receives an answer preview after acceptance and the complete answer after settlement. JSONL exports include the task index, prompt, answer, submission address, and fingerprint.
+The program stores campaign terms, submissions, reviewer votes, and content fingerprints. The API checks finalized accounts before publishing matching content from D1. The campaign owner receives an answer preview after acceptance and the complete answer after settlement. JSONL exports include the task index, prompt, answer, submission address, and fingerprint.
 
 ```mermaid
 flowchart LR
@@ -66,7 +66,9 @@ Matching reviewers can claim their fees once the review verdict is established. 
 
 Run `npm ci` and `npm run dev` in `web/` with Node.js 22.13 or newer to preview the homepage. You can browse screenshots of the three workspaces and estimate an escrow budget without connecting a wallet.
 
-Follow the [testing guide](docs/testing.md) for the offline program rehearsal and the Worker integration test. See the [deployment runbook](web/DEPLOY-CLOUDFLARE.md) for the hosted devnet setup and the two-session demo.
+Follow the [testing guide](docs/testing.md) for the offline program rehearsal and the Worker integration test. For the hosted app, follow the [Vercel deployment guide](web/DEPLOY-VERCEL.md) or the [Cloudflare Worker runbook](web/DEPLOY-CLOUDFLARE.md). Both use the same D1 schema and Solana program.
+
+On Vercel, set the project root to `web/`. The Next.js API connects directly to D1, so the Worker can stay offline. Run `npm run check:vercel` with the site URL and expected mint as described in the guide to verify the deployed app.
 
 ### Devnet test evidence
 

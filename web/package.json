@@ -5,21 +5,30 @@
   "engines": {
     "node": ">=22.13.0"
   },
+  "imports": {
+    "#vault-db": {
+      "workerd": "./db/index.ts",
+      "default": "./db/vercel.ts"
+    }
+  },
   "scripts": {
     "install:ci": "node scripts/install-ci.mjs",
     "dev": "node scripts/run-framework.mjs dev",
     "build": "node scripts/run-framework.mjs build",
+    "build:vercel": "next build --webpack",
+    "start:vercel": "next start",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
-    "check": "tsc --noEmit",
-    "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts cli/network.test.ts cli/identity.test.ts cli/finish.test.ts cli/deploy-config.test.ts",
+    "check": "next typegen && tsc --noEmit",
+    "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts cli/network.test.ts cli/identity.test.ts cli/finish.test.ts cli/deploy-config.test.ts cli/vercel.test.ts",
     "demo": "tsx cli/rehearse.ts",
     "generate:client": "node scripts/generate-client.mjs",
     "seed:devnet": "tsx cli/seed.ts",
     "identities:devnet": "tsx cli/identities.ts",
     "finish:devnet": "tsx cli/finish-devnet.ts",
     "check:site": "tsx cli/check-site.ts",
+    "check:vercel": "tsx cli/check-deploy.ts --vercel",
     "check:deploy": "tsx cli/check-deploy.ts"
   },
   "dependencies": {

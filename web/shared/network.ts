@@ -23,7 +23,7 @@ export async function verifyDevnetRpc(rpc: { getGenesisHash(): { send(): Promise
 }
 
 /**
- * Treasury and buyback wallets are permanent once the config is initialized.
+ * Changing treasury and buyback after initialization requires admin authorization.
  * Devnet initialization requires explicit destinations even through a localhost proxy.
  * Only an explicit local rehearsal may generate its own destinations.
  */

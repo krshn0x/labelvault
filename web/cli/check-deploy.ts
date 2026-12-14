@@ -8,7 +8,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateKeyPairSigner, isAddress } from "@solana/kit";
-import { checkWorkerConfig } from "./deploy-config";
+import { authenticatedState, checkWorkerConfig } from "./deploy-config";
 import { loadIdentities } from "./identity";
 import { SiteError, siteClient } from "./site-client";
 import { DEVNET_RPC, rpcFor } from "../shared/chain";
@@ -62,12 +62,15 @@ if (site) {
   }
   const visitor = siteClient(site, rpc);
   try {
-    await visitor.signIn(await generateKeyPairSigner(), true);
+    const signer = await generateKeyPairSigner();
+    await visitor.signIn(signer, true);
     record("wallet sign-in, replay protection and D1", true);
     try {
-      const state = await visitor.request<{ config: unknown }>();
-      record("Authenticated API RPC read succeeds", true);
-      record("protocol config", true, state.config ? "initialized" : "not initialized yet");
+      const state = await visitor.request<{ wallet: string | null; config?: unknown }>();
+      const authenticated = authenticatedState(state, signer.address);
+      record("Authenticated API RPC read succeeds", authenticated,
+        authenticated ? undefined : "Expected the signed-in wallet and a protocol configuration response");
+      if (authenticated) record("protocol config", true, state.config ? "initialized" : "not initialized yet");
     } catch (error) {
       const status = error instanceof SiteError ? error.code : 0;
       record("Authenticated API RPC read succeeds", false, status === 503

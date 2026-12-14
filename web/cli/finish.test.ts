@@ -60,14 +60,14 @@ test("unreviewed submissions expire at their deadline without refunding finalize
 });
 
 test("expected escrow matches the program's release rules", () => {
-  // Deposit 3 × 2,500,000. Task 0 accepted; task 2 accepted then owner-rejected, one fee claimed.
+  // Deposit 3 × 2,500,000. Task 0 reserves two fees. Task 2 was vetoed and refunds its entire budget.
   const submissions = [sub(0, Status.Accepted), null, sub(2, Status.RejectedByOrganization)];
-  const reviews = [[review(true), review(true)], [], [review(true, true), review(false), review(true)]];
+  const reviews = [[review(true), review(true)], [], [review(true), review(false), review(true)]];
   const released = 250_000n + 2_500_000n;
   assert.equal(expectedEscrow({ ...campaign, released }, submissions, reviews), 7_500_000n);
   // After settling task 0, claiming every fee, closing and withdrawing, nothing is owed.
   const done = [sub(0, Status.Settled), null, sub(2, Status.RejectedByOrganization)];
-  const claimed = [[review(true, true), review(true, true)], [], [review(true, true), review(false), review(true, true)]];
+  const claimed = [[review(true, true), review(true, true)], [], reviews[2]];
   assert.equal(expectedEscrow({ ...campaign, open: false, released: 0n }, done, claimed), 0n);
   assert.equal(expectedEscrow({ ...campaign, released: 0n }, [sub(0, Status.AwaitingReview), null], [[review(true)], []]), 5_000_000n);
 });

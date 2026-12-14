@@ -46,6 +46,18 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js \
 
 Run `npm run check:site` from `web/` in another terminal. The check covers wallet authentication, CSV and JSONL import, retrying an interrupted funding flow, tiebreaks, owner rejection, settlement, reviewer claims, withdrawal, and JSONL export. It writes a summary to `.demo/local-site.json` at the repository root. `LABELVAULT_SITE` and `LABELVAULT_RPC` override the two loopback URLs. `LABELVAULT_DEMO_STATE` overrides the summary path.
 
+## Check the Devnet release
+
+Build the reviewed program with the locked dependencies as shown above. From `web/`, compare the deployment against the expected public upgrade authority.
+
+```sh
+LABELVAULT_UPGRADE_AUTHORITY=DsDDDEA5Q9mnJSj2HB51Pc1UCEDrmGGbCc2CdaQYJmmJ npm run check:upgrade
+```
+
+The check verifies the Devnet genesis hash, loader, ProgramData address, authority and executable bytes. It accepts zero padding at the end of an uploaded binary. If the builds differ, the check stops on existing program accounts so an operator can review legacy obligations. For an empty deployment it estimates rent from the RPC, checks the payer balance and simulates creating and initializing the upload buffer without signatures. Fees are additional. This simulation covers only buffer setup.
+
+Repeat the check immediately before an approved upgrade and after finalization. Wait for the live program to match the reviewed build before running the hosted demo. Both demo commands compare Devnet against `target/deploy/labelvault.so` before loading any signing keys. Keep the exact release artifact for both sessions.
+
 ## Run the hosted devnet demo
 
 Follow the [Vercel deployment guide](../web/DEPLOY-VERCEL.md) or the [Cloudflare runbook](../web/DEPLOY-CLOUDFLARE.md) to configure storage and the RPC secret and run the live deployment check. Confirm protocol settings before initializing the program. Run `npm run seed:devnet` from `web/` with the approved payer, identity directory, and site URL. After the recorded acceptance deadline, run `npm run finish:devnet` with the same settings and state file. The scripts record transaction signatures, payouts, escrow balances, and the settled-label export.

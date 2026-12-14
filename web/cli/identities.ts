@@ -11,5 +11,5 @@ log({ identityDir: resolved, created, addresses,
   next: [
     "Back up this directory; reviewer fees and payout funds are unrecoverable without it",
     "Build the Worker with LABELVAULT_MINT set to the mint address",
-    "Confirm treasury and buyback before passing them as LABELVAULT_TREASURY and LABELVAULT_BUYBACK; the config is permanent",
+    "Confirm treasury and buyback before passing them as LABELVAULT_TREASURY and LABELVAULT_BUYBACK. Changing destinations later requires admin authorization",
   ] });

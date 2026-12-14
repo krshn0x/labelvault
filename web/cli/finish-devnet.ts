@@ -1,6 +1,7 @@
 // Session 2 of the devnet demo, run after the approval window: settle, claim review fees,
 // export settled labels, close and withdraw, then check escrow accounting. Every step is
 // chosen from finalized chain state, so rerunning resumes where an earlier run stopped.
+import { requireDeployedBuild } from "./program-release";
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -18,6 +19,7 @@ import { CampaignStatus, LABELVAULT_PROGRAM_ADDRESS } from "../shared/generated"
 const rpcUrl = process.env.LABELVAULT_DEVNET_RPC ?? DEVNET_RPC;
 const rpc = rpcFor(rpcUrl);
 await verifyDevnetRpc(rpc);
+await requireDeployedBuild(rpc);
 const statePath = demoStatePath();
 await lockDemoState(statePath);
 const state = await readState(statePath);

@@ -75,7 +75,7 @@ On Vercel, set the project root to `web/`. The Next.js API connects directly to 
 
 ### Devnet test evidence
 
-The program is deployed to devnet. The full lifecycle screenshot is pending protocol initialization and a finalized settlement run. The testing guide documents the verified offline rehearsal.
+The original program is deployed to Devnet. See the [release check](docs/testing.md#check-the-devnet-release) and [security rollout status](docs/security-remediation.md#devnet-snapshot-on-14-december-2026) before running the demo. The full lifecycle screenshot is pending protocol initialization and a finalized settlement run. The testing guide documents the verified offline rehearsal.
 
 ## Security review remediation
 

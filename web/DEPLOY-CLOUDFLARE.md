@@ -14,6 +14,10 @@ The security update requires the reviewed program build and migration `0002_secu
 
 ## 0. Prerequisites (no Cloudflare access needed)
 
+For the existing demo, use the original protected identity directory on the machine that holds it. Generating identities on another machine will produce a different mint and different role wallets. Never put keypairs into Git or host settings.
+
+For a fresh demo only, create the identities offline.
+
 ```sh
 LABELVAULT_IDENTITY_DIR=~/.config/labelvault/devnet npm run identities:devnet
 ```
@@ -39,7 +43,11 @@ npx wrangler login
 npx wrangler whoami
 ```
 
-## 2. Create the D1 database [approval]
+## 2. Select the D1 database
+
+For the existing deployment, reuse `labelvault-devnet` with ID `cef41076-2248-4b5e-88af-86bd16e41ebf`. Skip creation and continue with step 3.
+
+### New environments only [approval]
 
 ```sh
 npx wrangler d1 create labelvault-devnet
@@ -49,9 +57,11 @@ Copy the `database_id` it prints. If Wrangler offers to update a config file, de
 
 ## 3. Build the Cloudflare profile and check it
 
+These values target the existing demo. For a fresh environment, substitute its database ID and mint before building.
+
 ```sh
 export LABELVAULT_DEPLOY=cloudflare
-export LABELVAULT_D1_DATABASE_ID="your-d1-database-id"
+export LABELVAULT_D1_DATABASE_ID=cef41076-2248-4b5e-88af-86bd16e41ebf
 export LABELVAULT_MINT=GJR36giGvHx5XjK5Kj3bTR7uP1KK8Hw3EtdrG79fkmtf
 npm run build
 LABELVAULT_IDENTITY_DIR=~/.config/labelvault/devnet npm run check:deploy
@@ -62,13 +72,30 @@ npx wrangler deploy --dry-run --config dist/server/wrangler.json
 
 ## 4. Apply the D1 migrations [approval]
 
+Check the account and database ID before access. On the existing database, expect only `0002_security_limits.sql` pending if the first two migrations are recorded. If no migrations are pending, verify the schema and skip the apply command. If the history differs, reconcile it before proceeding.
+
 ```sh
-npx wrangler d1 migrations list DB --remote --config dist/server/wrangler.json
-npx wrangler d1 migrations apply DB --remote --config dist/server/wrangler.json
 npx wrangler d1 migrations list DB --remote --config dist/server/wrangler.json
 ```
 
-The first listing must show `0000_sour_eternals.sql`, `0001_special_ulik.sql` and `0002_security_limits.sql` as pending on the new, empty database. The last listing must report no migrations to apply. Wrangler records applied files in the `d1_migrations` table, so a rerun never replays them.
+Before applying a pending migration, export a private backup outside the repository. Confirm that the export succeeded and contains the expected tables.
+
+```sh
+umask 077
+backup_dir=$(mktemp -d "$HOME/labelvault-backup.XXXXXXXX")
+npx wrangler d1 export labelvault-devnet --remote --config dist/server/wrangler.json --output="$backup_dir/pre-upgrade.sql"
+```
+
+After confirming the backup and receiving approval, apply the pending migration.
+
+```sh
+npx wrangler d1 migrations apply DB --remote --config dist/server/wrangler.json
+npx wrangler d1 migrations list DB --remote --config dist/server/wrangler.json
+npx wrangler d1 execute DB --remote --config dist/server/wrangler.json --command="PRAGMA integrity_check"
+npx wrangler d1 execute DB --remote --config dist/server/wrangler.json --command="SELECT count(*) FROM api_rate_limits"
+```
+
+For a fresh database, the first listing must show `0000_sour_eternals.sql`, `0001_special_ulik.sql` and `0002_security_limits.sql` as pending on the new, empty database. The last listing must report no migrations to apply. Wrangler records applied files in the `d1_migrations` table, so a rerun never replays them.
 
 ## 5. Deploy the Worker [approval]
 
@@ -122,8 +149,8 @@ Cloudflare deployment and on-chain initialization are separate steps. `initializ
 
 | Item | Current value | What to confirm |
 | --- | --- | --- |
-| Admin and campaign owner | `HvG242XHR2QFBai1vwJDPBNuW64ssp43LhFJgV9dn5pg` (proposed admin) | That you control this key and that it is the current program upgrade authority. An unrelated wallet cannot initialize configuration. |
-| Program upgrade authority | `DsDDDEA5Q9mnJSj2HB51Pc1UCEDrmGGbCc2CdaQYJmmJ` | Verify who controls this key. The upgrade authority can replace the deployed program. The verified binary has SHA-256 `941a1fa30caa08b45532487497d03e265703357eac483b5d7cd4d3a3d8b3f9a7`. |
+| Initial admin and campaign owner | The seed payer must be the current upgrade authority | The previously proposed wallet `HvG242XHR2QFBai1vwJDPBNuW64ssp43LhFJgV9dn5pg` differs from the observed authority. A later handover requires both admin signatures. |
+| Program upgrade authority | `DsDDDEA5Q9mnJSj2HB51Pc1UCEDrmGGbCc2CdaQYJmmJ` observed on 14 December 2026 | Repeat the [Devnet release check](../docs/testing.md#check-the-devnet-release) and verify the deployed binary matches the approved build. |
 | Treasury | Generated `5jrnymU5omm411xjUv88R1ribR25peXzBC5ZCBES8rDo`, or a wallet of your choice | The exact address to pass as `LABELVAULT_TREASURY` |
 | Buyback | Generated `Bw5Mcme8YMPTtFtyvvS6yUdqAmxdWCjTvgC6mC7NBChV`, or a wallet of your choice | The exact address to pass as `LABELVAULT_BUYBACK` |
 | Config account | `7AyBzaYkXh27X4NmJBnDENBpiw8TfrgVFPvwJAGsopoD` must not exist | `solana account 7AyBzaYkXh27X4NmJBnDENBpiw8TfrgVFPvwJAGsopoD --url devnet` reports `AccountNotFound` immediately before initializing |

@@ -48,6 +48,17 @@ Revocation prevents future reviews or submissions. It does not erase reviews or 
 5. Verify the public API, wallet authentication, campaign mint and program identity with the deployment checks. Approve trainers for new campaigns, then execute the hosted Devnet lifecycle.
 6. Submit the updated revision to FYEO and record the resulting report. Local tests do not establish a clean vendor scan.
 
+## Devnet snapshot on 14 December 2026
+
+The [read-only release check](testing.md#check-the-devnet-release) found zero program-owned accounts at finalized slot `532843623`. The executable at deployment slot `528741711` still matched the original build. Repeat the inventory before upgrading.
+
+| Binary | SHA-256 |
+| --- | --- |
+| Original Devnet payload | `941a1fa30caa08b45532487497d03e265703357eac483b5d7cd4d3a3d8b3f9a7` |
+| Local security build at `38c6722` | `32588eabc90bc1ff5cad81b9d08d2cb6d1eb68e629ef91d22e93edd229e909bf` |
+
+The unsigned buffer setup simulation succeeded. The rent estimate was 1.279540675 Devnet SOL for the temporary buffer and 0.331907200 Devnet SOL for additional program space. Transaction fees are separate.
+
 ## Verification
 
 See [the testing guide](testing.md) for reproducible commands. Verification includes the program build, backend tests, direct on-chain security regression transactions on an isolated offline Surfpool instance, the campaign rehearsal and randomized escrow accounting, both app builds and the local API lifecycle.
@@ -57,9 +68,10 @@ The security suite verifies initialization takeover refusal, freezable-mint refu
 ### Local verification results
 
 - Anchor build and IDL generation passed using `NO_DNA=1 anchor build --arch v0`.
-- Backend tests passed, 34 out of 34.
+- Backend tests passed, 38 out of 38, including preservation of populated tables and publication uniqueness across migration 0002.
 - The direct program security regression suite passed.
 - Campaign rehearsal and 72 randomized accounting actions passed.
+- The Next.js production build passed the local lifecycle and sign-in checks with simulated D1 storage and offline Surfpool.
 - The complete Worker/D1 API lifecycle passed, including interrupted funding recovery without a second deposit.
 - TypeScript checks and lint on changed application and test files passed.
 - Cloudflare Worker and Vercel production builds passed.

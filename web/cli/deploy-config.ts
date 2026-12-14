@@ -78,3 +78,9 @@ export function checkWorkerConfig(config: WorkerConfig, migrations: { sqlFiles: 
   findCredentials(config, "config", problems);
   return problems;
 }
+
+// The public GET also returns 200 when a proxy drops the session cookie.
+export function authenticatedState(state: { wallet: string | null; config?: unknown }, wallet: string) {
+  return state.wallet === wallet && (state.config === null ||
+    (typeof state.config === "object" && !Array.isArray(state.config) && "admin" in state.config));
+}

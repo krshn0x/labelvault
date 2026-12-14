@@ -1,5 +1,6 @@
 // Session 1 of the devnet demo: prepare the protocol, fund a campaign, submit and review.
 // Session 2 (cli/finish-devnet.ts) settles, claims, exports and cleans up after the window.
+import { requireDeployedBuild } from "./program-release";
 import assert from "node:assert/strict";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ import { LABELVAULT_PROGRAM_ADDRESS } from "../shared/generated";
 const rpcUrl = process.env.LABELVAULT_DEVNET_RPC ?? DEVNET_RPC;
 const rpc = rpcFor(rpcUrl);
 await verifyDevnetRpc(rpc);
+await requireDeployedBuild(rpc);
 const payer = await loadSigner(process.env.LABELVAULT_KEYPAIR ?? join(homedir(), ".config/solana/id.json"));
 const identityDir = process.env.LABELVAULT_IDENTITY_DIR;
 if (!identityDir) throw new Error("Set LABELVAULT_IDENTITY_DIR; reviewer fees cannot be claimed in session 2 without persistent keys");

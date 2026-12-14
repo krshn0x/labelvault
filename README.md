@@ -4,7 +4,6 @@ LabelVault helps AI teams build training datasets from human judgments. A team c
 
 Independent reviewers vote on each answer. Two matching votes decide the verdict, with a third reviewer breaking ties. After the approval window, settlement pays the trainer and makes the full answer available to the campaign owner. Each JSONL export pairs the original prompt and answer with a submission address and a fingerprint that the team can compare with the on-chain record.
 
-The workflow draws inspiration from [ZONEM AI](https://www.zonem.xyz/).
 
 **Devnet program ID** `5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn` · [Program on Solana Explorer](https://explorer.solana.com/address/5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn?cluster=devnet)
 
@@ -77,13 +76,6 @@ On Vercel, set the project root to `web/`. The Next.js API connects directly to 
 ### Devnet test evidence
 
 The program is deployed to devnet. The full lifecycle screenshot is pending protocol initialization and a finalized settlement run. The testing guide documents the verified offline rehearsal.
-
-## Demo Day walkthrough
-
-1. **0:00–0:30** — Open the landing page and show the problem: teams need funded tasks, independent review, and a clear payout record.
-2. **0:30–2:30** — In the workspace, show a CSV import and budget quote. Open a prepared campaign and show an accepted label and a second label that went through a tiebreak and owner rejection.
-3. **2:30–3:30** — Show the settled-label export and the passing devnet test output, including the program ID and Explorer receipts.
-4. **3:30–4:00** — Use the architecture diagram to show where answers and votes live, then close with the GitHub repository.
 
 ## Security review remediation
 

@@ -3,7 +3,7 @@
 ## Requirements
 
 - Node.js 22.13 or newer and npm
-- Rust with the Solana SBF build tools
+- Rust with the Solana SBF build tools. The Devnet release used Solana CLI 4.3.1, cargo-build-sbf 4.4.0 and platform-tools v1.57. See the [SBPFv3 migration guide](https://github.com/anza-xyz/cargo-build-sbf/blob/master/README.md).
 - Surfpool for the local ledger and integration checks
 
 ## Build the program and start an offline validator
@@ -11,7 +11,7 @@
 From the repository root, run:
 
 ```sh
-NO_DNA=1 cargo build-sbf -- --locked
+NO_DNA=1 cargo build-sbf --arch v3 --tools-version v1.57 -- --locked
 NO_DNA=1 surfpool start --offline --no-deploy --airdrop-amount 0 --ci --port 18899 --ws-port 18900
 ```
 
@@ -48,7 +48,16 @@ Run `npm run check:site` from `web/` in another terminal. The check covers walle
 
 ## Check the Devnet release
 
-Build the reviewed program with the locked dependencies as shown above. From `web/`, compare the deployment against the expected public upgrade authority.
+From `web/`, run the following against the public Devnet RPC. These checks require no signing keys, local program build or validator.
+
+```sh
+npm ci
+npm run test:devnet:release
+```
+
+The tests verify the finalized December 14 upgrade, canonical loader accounts, authority, SBPFv3 executable and remaining capacity against the [recorded release](security-remediation.md#devnet-snapshot-on-14-december-2026). They pin the receipt and artifact for this release. Refresh those expectations after an approved upgrade. If the RPC lacks transaction history, set `LABELVAULT_DEVNET_RPC` to a Devnet RPC with history access.
+
+To compare a local build too, build the program with the locked dependencies as shown above. From `web/`, run the preflight with the expected public authority.
 
 ```sh
 LABELVAULT_UPGRADE_AUTHORITY=DsDDDEA5Q9mnJSj2HB51Pc1UCEDrmGGbCc2CdaQYJmmJ npm run check:upgrade
@@ -64,7 +73,7 @@ Follow the [Vercel deployment guide](../web/DEPLOY-VERCEL.md) or the [Cloudflare
 
 ## FYEO security regressions
 
-Use a fresh offline validator for each program suite. Build the program and IDL with `NO_DNA=1 anchor build --arch v0`, then run `npm run generate:client` from `web/` after changing instructions. The local platform tools currently support the v0 target.
+Use a fresh offline validator for each program suite. After changing instructions, regenerate the IDL and run `npm run generate:client` from `web/`. Rebuild the SBPFv3 executable as shown above before running regressions. The loader rejected the earlier SBPFv0 target during Devnet upgrade simulation.
 
 ```sh
 NO_DNA=1 surfpool start --offline --no-deploy --airdrop-amount 0 --ci --no-studio --port 18929 --ws-port 18930

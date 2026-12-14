@@ -75,8 +75,12 @@ On Vercel, set the project root to `web/`. The Next.js API connects directly to 
 
 ### Devnet test evidence
 
-The original program is deployed to Devnet. See the [release check](docs/testing.md#check-the-devnet-release) and [security rollout status](docs/security-remediation.md#devnet-snapshot-on-14-december-2026) before running the demo. The full lifecycle screenshot is pending protocol initialization and a finalized settlement run. The testing guide documents the verified offline rehearsal.
+The [security upgrade](https://explorer.solana.com/tx/2duNbhs6obtQZTXBcJ3xXvJbf6NgzVAdW2P6ZzP3m9K5F97tn8834NFtqxkdoHTApH2y58RZE8hEd7Z98fXBzYny?cluster=devnet) finalized at slot `532934926` on December 14, 2026. All four [read-only release tests](docs/testing.md#check-the-devnet-release) passed. They check the program identity, upgrade receipt, executable hash and padding. Run `npm run test:devnet:release` from `web/` after installing dependencies.
+
+![Four read-only Devnet release tests passing](docs/devnet-release.png)
+
+The hosted campaign lifecycle still requires protocol initialization and a finalized settlement run. Full lifecycle evidence is pending.
 
 ## Security review remediation
 
-See the [FYEO remediation record](docs/security-remediation.md) for the 18 findings from the December 13 scan, implementation changes, regression checks, and deployment requirements. These changes require a coordinated program upgrade and D1 migration before hosted use.
+The [FYEO remediation record](docs/security-remediation.md) covers the 18 findings from the December 13 scan and the Devnet upgrade. The hosted app still needs D1 migration 0002 and the matching app release. A follow-up FYEO scan is pending.

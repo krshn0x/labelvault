@@ -30,12 +30,7 @@ export function matchesRelease(live: Buffer, artifact: Buffer) {
     && live.subarray(artifact.length).every(byte => byte === 0);
 }
 
-export async function readRelease(rpc: Rpc) {
-  const artifact = await readFile(new URL("../../target/deploy/labelvault.so", import.meta.url));
-  if (artifact.readUInt32BE() !== 0x7f454c46) throw new Error("Expected a LabelVault ELF build");
-  if (sha256(artifact) === "941a1fa30caa08b45532487497d03e265703357eac483b5d7cd4d3a3d8b3f9a7") {
-    throw new Error("The local artifact predates the security fixes. Rebuild before continuing.");
-  }
+export async function readDeployment(rpc: Rpc) {
   const pda = await programDataPda();
   const { context, value: [program, data] } = await rpc.getMultipleAccounts(
     [LABELVAULT_PROGRAM_ADDRESS, pda], { encoding: "base64", commitment: "finalized" },
@@ -44,7 +39,17 @@ export async function readRelease(rpc: Rpc) {
     throw new Error("Expected an executable loader-v3 program and its ProgramData");
   }
   const live = decodeRelease(Buffer.from(program.data[0], "base64"), Buffer.from(data.data[0], "base64"), pda);
-  return { ...live, artifact, matches: matchesRelease(live.bytes, artifact), rent: data.lamports, context };
+  return { ...live, rent: data.lamports, context };
+}
+
+export async function readRelease(rpc: Rpc) {
+  const artifact = await readFile(new URL("../../target/deploy/labelvault.so", import.meta.url));
+  if (artifact.readUInt32BE() !== 0x7f454c46) throw new Error("Expected a LabelVault ELF build");
+  if (sha256(artifact) === "941a1fa30caa08b45532487497d03e265703357eac483b5d7cd4d3a3d8b3f9a7") {
+    throw new Error("The local artifact predates the security fixes. Rebuild before continuing.");
+  }
+  const live = await readDeployment(rpc);
+  return { ...live, artifact, matches: matchesRelease(live.bytes, artifact) };
 }
 
 export async function requireDeployedBuild(rpc: Rpc) {

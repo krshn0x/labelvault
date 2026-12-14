@@ -2,7 +2,7 @@
 
 The seven-page FYEO Security Code Review of commit `24bbe30`, completed December 13, 2026, reported 18 findings. This record maps every finding to the implementation and verification work. Several findings describe the same underlying issue.
 
-These fixes are implemented and tested locally. The FYEO service has not rescanned this revision. The existing Devnet program and hosted database have not been upgraded as part of this remediation.
+The on-chain fixes are deployed to Devnet. The hosted database migration, matching app rollout and follow-up FYEO scan are pending.
 
 | Finding | Severity | Remediation |
 | --- | --- | --- |
@@ -50,14 +50,17 @@ Revocation prevents future reviews or submissions. It does not erase reviews or 
 
 ## Devnet snapshot on 14 December 2026
 
-The [read-only release check](testing.md#check-the-devnet-release) found zero program-owned accounts at finalized slot `532843623`. The executable at deployment slot `528741711` still matched the original build. Repeat the inventory before upgrading.
+The [upgrade transaction](https://explorer.solana.com/tx/2duNbhs6obtQZTXBcJ3xXvJbf6NgzVAdW2P6ZzP3m9K5F97tn8834NFtqxkdoHTApH2y58RZE8hEd7Z98fXBzYny?cluster=devnet) finalized at slot `532934926`. The program ID and upgrade authority stayed the same. At finalized slot `532934915` the inventory contained zero program-owned accounts. After the upgrade, at slot `532934972`, the config was still absent, the inventory was empty and the upload buffer held zero lamports.
+
+The first upload extended ProgramData, then the loader rejected the SBPFv0 executable during simulation. We rebuilt the same source and locked dependencies for SBPFv3, reran the offline security suite, reused the buffer and verified the full upgrade in simulation before submitting it.
 
 | Binary | SHA-256 |
 | --- | --- |
-| Original Devnet payload | `941a1fa30caa08b45532487497d03e265703357eac483b5d7cd4d3a3d8b3f9a7` |
-| Local security build at `38c6722` | `32588eabc90bc1ff5cad81b9d08d2cb6d1eb68e629ef91d22e93edd229e909bf` |
+| Original Devnet payload before extension | `941a1fa30caa08b45532487497d03e265703357eac483b5d7cd4d3a3d8b3f9a7` |
+| Tested SBPFv3 executable, 416,560 bytes | `74e3b22fa9a0efed5840020227362b488420f47a6b64a870ee18f5c48f32cc33` |
+| Finalized payload including 80,184 zero bytes | `f947bb9e935723c24cee05ddef9879d35b9dd83f38113802b63e2dfa374285b9` |
 
-The unsigned buffer setup simulation succeeded. The rent estimate was 1.279540675 Devnet SOL for the temporary buffer and 0.331907200 Devnet SOL for additional program space. Transaction fees are separate.
+The payer balance decreased by 0.336832200 Devnet SOL, including 0.331907200 SOL of additional program rent. The [release tests](testing.md#check-the-devnet-release) passed all four checks.
 
 ## Verification
 
@@ -69,7 +72,7 @@ The security suite verifies initialization takeover refusal, freezable-mint refu
 
 - Anchor build and IDL generation passed using `NO_DNA=1 anchor build --arch v0`.
 - Backend tests passed, 38 out of 38, including preservation of populated tables and publication uniqueness across migration 0002.
-- The direct program security regression suite passed.
+- The direct security regression suite passed on the SBPFv3 release build with 31 local transactions and 15 expected refusals.
 - Campaign rehearsal and 72 randomized accounting actions passed.
 - The Next.js production build passed the local lifecycle and sign-in checks with simulated D1 storage and offline Surfpool.
 - The complete Worker/D1 API lifecycle passed, including interrupted funding recovery without a second deposit.

@@ -398,19 +398,88 @@ button:not(:disabled) { cursor: pointer; }
 .lv-public-frame .primary, .header-inner:has(.lv-public-nav) .primary { color: var(--background); background: var(--foreground); }
 .lv-public-frame .primary:hover, .header-inner:has(.lv-public-nav) .primary:hover { background: color-mix(in srgb, var(--foreground) 78%, var(--primary)); }
 .header-inner:has(.lv-public-nav) .button { white-space: nowrap; min-height: 34px; padding: 0 15px; gap: 6px; }
-.lv-hero-copy { padding: clamp(60px, 6vw, 92px) 0 clamp(42px, 4vw, 60px); text-align: center; }
-.lv-hero h1 { font-size: clamp(45px, 5.25vw, 76px); font-weight: 500; line-height: 1.06; letter-spacing: -.055em; text-wrap: balance; }
-.lv-hero h1 em { color: var(--primary); font-style: normal; white-space: nowrap; }
-.lv-hero-copy p {
-  max-width: 570px;
-  margin: 20px auto 0;
-  font-size: clamp(17px, 1.45vw, 20px);
-  letter-spacing: -.022em;
-  line-height: 1.48;
-  color: var(--muted-foreground);
-  text-wrap: balance;
+.lv-hero-intro {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  padding-block: clamp(16px, 2.3vw, 40px) clamp(42px, 5vw, 76px);
 }
-.lv-hero-actions { justify-content: center; margin-top: 28px; gap: 12px; }
+.lv-hero-copy { padding-left: 3%; }
+.lv-hero h1 { font-size: clamp(48px, 5.72vw, 82px); font-weight: 500; line-height: 1.06; letter-spacing: -.06em; }
+.lv-hero h1 em { display: block; color: var(--primary); font-style: normal; white-space: nowrap; }
+.lv-hero-copy p {
+  max-width: 480px;
+  margin-top: 24px;
+  font-size: clamp(17px, 1.42vw, 20px);
+  letter-spacing: -.02em;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+.lv-hero-actions { margin-top: 32px; gap: 12px; }
+.lv-print {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  background: radial-gradient(ellipse at 50% 45%, #7962ff17, transparent 65%);
+  border-radius: 20%;
+  color: var(--primary);
+}
+.lv-print-surface { width: 100%; max-width: 584px; border-radius: 50%; }
+.dark .lv-print { background: radial-gradient(ellipse at 50% 44%, #6042ff27, transparent 66%); }
+.lv-print canvas { display: block; width: 100%; aspect-ratio: 620 / 480; pointer-events: none; transition: transform .5s ease; }
+.lv-print[data-result="pass"] { background: radial-gradient(ellipse at 50% 44%, #30e9c51c, transparent 65%); }
+.lv-print[data-result="fail"] { background: radial-gradient(ellipse at 50% 44%, #ef589c17, transparent 65%); }
+.lv-print[data-result] canvas { transform: translateY(-3%) scale(.91); }
+.lv-print-caption {
+  min-height: 2.8em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: min(100%, 375px);
+  font-size: clamp(14px, 1.1vw, 16px);
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--muted-foreground);
+}
+.lv-print[data-result="pass"] .lv-print-caption { color: var(--status-success); }
+.lv-print[data-result="fail"] .lv-print-caption { color: var(--status-danger); }
+.lv-print-controls {
+  display: flex;
+  align-items: center;
+  margin-top: 13px;
+  padding: 4px;
+  border: 1px solid var(--input);
+  border-radius: 32px;
+  background: var(--card);
+}
+.lv-print-controls:focus-within { border-color: var(--primary); }
+.lv-print-controls label, .lv-print-controls button { display: flex; align-items: center; gap: 8px; }
+.lv-print-controls label { padding-left: 12px; cursor: text; color: var(--muted-foreground); }
+.lv-print-controls input { width: 106px; font-size: 16px; color: var(--foreground); outline: none; }
+.lv-print-controls button {
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 22px;
+  font-size: 14px;
+  font-weight: 500;
+  background: var(--accent);
+}
+.lv-print-controls button:disabled { opacity: .5; }
+.lv-print-controls button:enabled:hover, .lv-print-surface:enabled:hover ~ .lv-print-controls button {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+@media (max-width: 374px) {
+  .lv-print-controls input { width: 90px; }
+  .lv-print-controls button { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .lv-print canvas { transition: none; } }
 .lv-hero-actions .button { font-size: 15px; min-height: 46px; padding-inline: 22px; }
 .lv-hero-actions .outline { background: transparent; border-color: var(--input); }
 .lv-solana-mark { display: grid; gap: 2px; padding-inline: 2px; }
@@ -420,62 +489,187 @@ button:not(:disabled) { cursor: pointer; }
 
 /* Interactive campaign example */
 .lv-preview-stage {
+  container-type: inline-size;
+  --top: clamp(133px, 14vw, 195px);
+  --bottom: clamp(104px, 9.5vw, 138px);
   position: relative;
   isolation: isolate;
-  padding: clamp(100px, 10.5vw, 158px) 0 clamp(42px, 5vw, 80px);
-  border-radius: 14px;
+  padding-block: var(--top) var(--bottom);
+  border-radius: 16px;
   overflow: hidden;
-  background: #080924;
+  background: #18213f url("/denali.webp") 43% top / cover no-repeat;
+  color: white;
 }
-.lv-preview-stage::before {
+.lv-preview-stage[data-wallpaper="aoraki"] { background-image: url("/aoraki.webp"); background-position: 75% top; }
+.lv-desktop-menu, .lv-desktop-menu span, .lv-dock, .lv-window-dots {
+  display: flex;
+  align-items: center;
+}
+.lv-desktop-menu {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 32px;
+  gap: 14px;
+  padding-inline: 18px;
+  font: 500 13px -apple-system, BlinkMacSystemFont, "Geist", sans-serif;
+  color: #fff;
+  background: #12112860;
+  backdrop-filter: blur(22px) saturate(145%);
+  border-bottom: 1px solid #ffffff12;
+  text-shadow: 0 1px 3px #10102555;
+}
+.lv-desktop-menu strong { font-weight: 650; }
+.lv-desktop-menu .lv-desktop-status { margin-left: auto; gap: 14px; font-variant-numeric: tabular-nums; }
+.lv-dock {
+  --size: clamp(27px, 4cqw, 45px);
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  gap: calc(var(--size) * .20);
+  padding: 7px 9px 11px;
+  border-radius: calc(var(--size) * .42);
+  background: linear-gradient(125deg, #ecf1ff40, #cfdaff25);
+  backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid #ffffff45;
+  box-shadow: inset 0 1px #ffffff26, 0 4px 20px #06071845;
+}
+.lv-dock > i { height: var(--size); width: 1px; background: #0c0b225c; box-shadow: 1px 0 #ffffff33; }
+.lv-dock :is(span, button) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  aspect-ratio: 1;
+  border-radius: 24%;
+  background: linear-gradient(white, #f0f0f5);
+  box-shadow: inset 0 1px 2px #ffffff70, inset 0 -1px 2px #0002, 0 2px 4px #0004;
+  transition: transform .18s ease;
+  transform-origin: bottom;
+}
+.lv-dock svg { width: 100%; height: 100%; border-radius: inherit; }
+.lv-dock svg.lucide { width: 83%; height: 83%; }
+.lv-dock .finder, .lv-dock .mail { background: linear-gradient(#44ceff, #126aff); }
+.lv-dock .launchpad, .lv-dock .settings { background: linear-gradient(#efeff2, #a3a4ab); }
+.lv-dock .launchpad { grid-template-columns: repeat(3, 1fr); padding: calc(var(--size)*.12); }
+.lv-dock .launchpad i { width: 85%; aspect-ratio: 1; border-radius: 25%; background: #ff5244; }
+.lv-dock .launchpad i:nth-child(even) { background: #1779fd; }
+.lv-dock .launchpad i:nth-child(3n) { background: #38cc68; }
+.lv-dock .launchpad i:nth-child(5), .lv-dock .launchpad i:nth-child(8) { background: #ffad09; }
+.lv-dock .messages, .lv-dock .facetime { background: linear-gradient(#65ff7d, #00bb39); }
+.lv-dock .facetime svg { width: 71%; }
+.lv-dock .notes { background: linear-gradient(#ffdc4c, #ffbf05 27%, transparent 27%), repeating-linear-gradient(white 0 calc(20% - 1px), #dcdee5 calc(20% - 1px) 20%); }
+.lv-dock .music { font: bold calc(var(--size) * .86)/1 system-ui; background: linear-gradient(#ff617c, #fc0a37); }
+.lv-dock .settings svg { color: #4b4e58; fill: #c0c0c3; stroke-width: 1.6; }
+.lv-dock .downloads, .lv-dock .trash { background: transparent; box-shadow: none; filter: drop-shadow(0 2px 2px #0005); }
+.lv-dock .downloads svg { width: 100%; height: 100%; }
+.lv-dock [data-running="true"]::after {
   content: "";
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  bottom: auto;
-  aspect-ratio: 2021 / 778;
-  background: url("/blue-hour.webp") center / cover no-repeat;
-  mask-image: linear-gradient(black 70%, transparent);
+  bottom: -8px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: white;
+}
+.lv-dock button::before {
+  content: "Safari";
+  position: absolute;
+  bottom: calc(100% + 7px);
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: #191927eb;
+  border: 1px solid #ffffff40;
+  pointer-events: none;
+  opacity: 0;
+}
+.lv-dock button:is(:hover, :focus-visible)::before { opacity: 1; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .lv-dock :is(span, button):hover { transform: scale(1.23); z-index: 1; }
+}
+@container (max-width: 740px) {
+  .lv-desktop-menu > span:nth-child(n+7):not(:last-child) { display: none; }
+}
+@container (max-width: 520px) {
+  .lv-desktop-menu > span:nth-child(n+6):not(:last-child),
+  .lv-dock :is(.launchpad, .facetime, .notes, .downloads) { display: none; }
+  .lv-desktop-menu .lv-desktop-status { gap: 8px; }
 }
 .lv-preview {
-  --line: #ffffff17;
-  --subtle: #a7a9bc;
+  --line: #ffffff18;
+  --subtle: #babdd0;
   color-scheme: dark;
-  width: min(81%, 996px);
+  width: min(76%, 950px);
   margin: auto;
   overflow: hidden;
+  position: relative;
   color: #f3f3fa;
-  background: #10111c;
-  border-radius: 12px;
-  border: 1px solid #ffffff45;
-  box-shadow: 0 0 0 5px #ffffff19, 0 24px 66px #03011b80;
+  background: #1b1b1ed9;
+  backdrop-filter: blur(34px) saturate(155%);
+  border-radius: 15px;
+  border: 1px solid #ffffff4d;
+  box-shadow: 0 0 0 1px #07061770, 0 24px 58px #02011675, 0 6px 18px #03011642;
   font-size: 13px;
   letter-spacing: -.01em;
+  transform: translate(clamp(calc(50% - 50cqw + 4px), var(--x, 0px), calc(50cqw - 50% - 4px)), clamp(calc(40px - var(--top)), var(--y, 0px), calc(var(--bottom) - 78px)));
+}
+.lv-preview[data-window="zoomed"] {
+  width: calc(100% - 16px);
+  margin-block: calc(40px - var(--top)) calc(86px - var(--bottom));
+  transform: none;
+}
+.lv-preview[data-window="zoomed"] .lv-preview-detail { height: calc(155px + var(--top) + var(--bottom) - 126px); }
+.lv-preview:is([data-window="closed"], [data-window="minimized"]) { opacity: 0; visibility: hidden; }
+.lv-preview[data-window="minimized"] { transform: translateY(55%) scale(.05); }
+@media (prefers-reduced-motion: no-preference) {
+  .lv-preview { transition: opacity .18s, visibility .18s; }
+  .lv-preview[data-window="minimized"] { transition: transform .28s ease-in, opacity .28s, visibility .28s; }
 }
 .lv-window-bar {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: auto 1fr minmax(210px, 47%) 1fr 63px;
   align-items: center;
-  background: #181925;
-  color: var(--subtle);
+  background: linear-gradient(#ffffff15, #ffffff08);
+  color: #eeeef7;
   border-bottom: 1px solid var(--line);
   font-size: 12px;
-  height: 42px;
-  padding: 0 17px;
+  height: 50px;
+  padding: 0 13px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
 }
-.lv-window-bar span, .lv-preview-nav > *, .lv-preview-heading, .lv-preview-funded, .lv-preview-stats dt { display: flex; align-items: center; gap: 8px; }
-.lv-window-dots i { width: 10px; height: 10px; border-radius: 50%; background: #fc796f; }
-.lv-window-dots i:nth-child(2) { background: #f4bd59; }
-.lv-window-dots i:last-child { background: #68cb87; }
-.lv-demo-label { justify-self: end; font: 11px var(--font-mono); }
-.lv-preview-body { display: grid; grid-template-columns: 21% minmax(0, 1fr); }
-.lv-preview-nav { display: flex; flex-direction: column; padding: 24px 14px; gap: 4px; border-right: 1px solid var(--line); background: #13141f; }
+.lv-window-bar:active { cursor: grabbing; }
+.lv-preview[data-window="zoomed"] .lv-window-bar { cursor: default; }
+.lv-safari-nav, .lv-safari-tools, .lv-safari-url { display: flex; align-items: center; color: #e0e0e2; }
+.lv-safari-nav { padding-left: 15px; gap: 10px; }
+.lv-safari-tools { grid-column: 4 / 6; justify-self: end; gap: 19px; padding-right: 6px; }
+.lv-safari-tools svg, .lv-safari-nav svg { width: 18px; height: 18px; stroke-width: 1.65; }
+.lv-safari-nav svg:nth-child(2) { width: 12px; margin: 0 7px 0 -6px; }
+.lv-safari-nav svg:nth-last-child(-n+2) { opacity: .54; }
+.lv-safari-url { position: relative; justify-content: center; gap: 5px; height: 30px; background: #fff2; border-radius: 8px; font: 13px -apple-system, BlinkMacSystemFont, "Geist", sans-serif; }
+.lv-safari-url svg:last-child { position: absolute; right: 9px; }
+.lv-preview-nav > *, .lv-preview-heading, .lv-preview-funded, .lv-preview-stats dt { display: flex; align-items: center; gap: 8px; }
+.lv-window-dots button { display: grid; place-items: center; width: 21px; height: 28px; color: #321000ad; }
+.lv-window-dots button::before, .lv-window-dots svg { grid-area: 1 / 1; }
+.lv-window-dots button::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.lv-window-dots button:nth-child(2)::before { background: #febc2e; }
+.lv-window-dots button:last-child::before { background: #28c840; }
+.lv-window-dots svg { opacity: 0; width: 9px; height: 9px; stroke-width: 3; }
+.lv-window-dots:hover svg, .lv-window-dots:focus-within svg { opacity: 1; }
+.lv-demo-label, .lv-demo-label button { display: flex; align-items: center; gap: 7px; }
+.lv-demo-label { justify-content: space-between; margin-top: 9px; color: var(--muted-foreground); font-size: 12px; }
+.lv-demo-label button { padding: 6px; }
+.lv-demo-label button:hover { color: var(--foreground); }
+.lv-preview-body { background: #10111c; display: grid; grid-template-columns: 21% minmax(0, 1fr); }
+.lv-preview-nav { display: flex; flex-direction: column; padding: 24px 14px; gap: 4px; border-right: 1px solid var(--line); background: #18182c52; }
 .lv-preview-nav > div { margin: 0 8px 19px; font-size: 16px; font-weight: 600; letter-spacing: -.04em; }
 .lv-preview-nav button { padding: 9px 11px; gap: 10px; color: #bebfce; border-radius: 6px; }
 .lv-preview-nav button:hover { background: #ffffff08; }
-.lv-preview-nav button[aria-pressed=true] { background: #292741; color: #cec4ff; }
+.lv-preview-nav button[aria-pressed=true] { background: #ae9fff35; color: #e1dbff; }
 .lv-preview-nav > span { margin: auto 8px 0; font-size: 12px; color: var(--subtle); }
-.lv-preview-main { padding: clamp(20px, 2.6vw, 38px); min-width: 0; }
+.lv-preview-main { background: #10111cf2; padding: clamp(20px, 2.6vw, 38px); min-width: 0; }
 .lv-preview-heading { justify-content: space-between; }
 .lv-preview-heading h2 { font-size: clamp(19px, 1.85vw, 26px); letter-spacing: -.04em; font-weight: 550; line-height: 1.2; }
 .lv-preview-funded { color: #89e4c2; font-size: 12px; border-radius: 99px; padding: 3px 10px; background: #65ecb214; gap: 6px; }
@@ -629,11 +823,14 @@ button:not(:disabled) { cursor: pointer; }
 .lv-faq p { max-width: 660px; font-size: 15px; line-height: 1.6; padding-bottom: 20px; color: var(--muted-foreground); }
 .lv-home-end { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 22px; padding: clamp(24px, 4vw, 56px); border-radius: 12px; background: var(--card); border: 1px solid var(--border); margin-bottom: 36px; }
 .lv-home-end h2 { font-size: clamp(27px, 2.8vw, 38px); }
+@media (min-width: 741px) and (max-width: 960px) {
+  .lv-hero-copy { padding-left: 0; }
+  .lv-hero-actions .button { padding-inline: 13px; font-size: 14px; }
+}
 @media (max-width: 960px) {
   .lv-preview { width: 90%; }
   .lv-preview-nav { padding-inline: 9px; }
   .lv-preview-nav > span { margin-inline: 2px; }
-  .lv-preview-stage::before { inset-inline: -8%; }
   .lv-preview-stats div + div { padding-left: 12%; }
   .lv-facts div { padding-left: 18px; }
   .lv-facts dt { font-size: 12px; }
@@ -671,16 +868,20 @@ button:not(:disabled) { cursor: pointer; }
   .lv-label-path p { font-size: 14px; }
   .lv-hero h1 { font-size: clamp(38px, 10.6vw, 60px); }
   .lv-hero h1 em { display: block; }
-  .lv-hero-copy { padding-block: 54px 36px; }
-  .lv-hero-copy p { margin-top: 16px; font-size: 16px; max-width: 440px; }
-  .lv-hero-actions { margin-top: 24px; gap: 8px; }
+  .lv-hero-intro { grid-template-columns: 1fr; padding-block: 8px 44px; }
+  .lv-print { grid-row: 1; max-width: 405px; margin: auto; font-size: 12px; }
+  .lv-hero-copy { padding: 22px 0 0; text-align: center; }
+  .lv-hero-copy p { text-wrap: balance; margin: 16px auto 0; font-size: 16px; max-width: 440px; }
+  .lv-hero-actions { justify-content: center; margin-top: 24px; gap: 8px; }
   .lv-hero-actions .button { min-height: 44px; font-size: 14px; padding-inline: 15px; gap: 6px; }
-  .lv-preview-stage { padding-block: 95px 26px; margin-inline: calc(10px - var(--lv-gutter)); }
-  .lv-preview-stage::before { inset-inline: -10%; }
+  .lv-preview-stage { --top: 118px; --bottom: 93px; margin-inline: calc(10px - var(--lv-gutter)); }
+
   .lv-preview { width: calc(100% - 32px); }
-  .lv-window-bar { display: flex; height: 34px; padding-inline: 12px; justify-content: space-between; }
-  .lv-window-bar span:nth-child(2) { display: none; }
-  .lv-window-dots i { width: 8px; height: 8px; }
+  .lv-window-bar { display: flex; height: 42px; padding-inline: 8px; gap: 10px; }
+  .lv-safari-nav { display: none; }
+  .lv-safari-url { flex: 1; height: 27px; font-size: 12px; }
+  .lv-safari-tools { gap: 12px; }
+  .lv-window-dots button { width: 24px; height: 32px; }
   .lv-preview-stats { margin-block: 19px 14px; }
   .lv-preview-stats dd { font-size: 21px; }
   .lv-preview-stats small { font-size: 12px; }
@@ -701,7 +902,11 @@ button:not(:disabled) { cursor: pointer; }
 @media (max-width: 540px) {
   .header-inner:has(.lv-public-nav) { column-gap: 2px; }
   .header-inner:has(.lv-public-nav) .button { padding-inline: 13px; }
-  .lv-preview-stage::before { inset-inline: -13% -9%; }
+  .lv-desktop-menu { padding-inline: 9px; gap: 10px; font-size: 11px; }
+  .lv-desktop-menu span svg:not(:nth-child(2)) { display: none; }
+  .lv-safari-tools, .lv-safari-url svg:last-child { display: none; }
+  .lv-safari-url { font-size: 11px; }
+
   .lv-preview-nav button { padding-inline: 7px; font-size: 12px; }
   .lv-preview-nav svg, .lv-preview-stats svg { display: none; }
   .lv-preview-main { padding: 17px 14px 10px; }

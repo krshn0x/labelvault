@@ -1,6 +1,9 @@
 import Image from "next/image";
-import { useState } from "react";
+import { DesktopDock } from "./desktop-dock";
+import { AnswerPrint } from "./answer-print";
+import { useEffect, useRef, useState } from "react";
 import {
+  BatteryFull, ChevronLeft, Copy, Mountain, Minus, PanelLeft, Plus, RotateCw, Share, MoveDiagonal2, Search, Wifi, X,
   ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, ClipboardCheck, Database,
   FileJson, Fingerprint, Layers3, LayoutDashboard, ListChecks, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, ZoomIn,
 } from "lucide-react";
@@ -96,62 +99,142 @@ const sample = campaignFunding(unit, tasks.length, demoShares);
 const submitted = tasks.filter(({ status }) => status !== "Open");
 const settled = submitted.filter(({ status }) => status === "Settled");
 
+function DesktopMenu() {
+  const [clock, setClock] = useState("");
+  useEffect(() => {
+    const format = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+    const update = () => setClock(format.format(new Date()));
+    update();
+    const timer = setInterval(update, 15000);
+    return () => clearInterval(timer);
+  }, []);
+  return <div className="lv-desktop-menu" aria-hidden="true">
+    <svg width="17" height="18" viewBox="0 0 20 22" fill="currentColor">
+      <path d="M10 5C9.9 2.7 11.7.4 14.2 0c.3 2.2-1.7 4.9-4.2 5ZM18 7.3c-3.3 2.1-3.1 6.5.6 8.1-.6 2.2-3.1 6-4.9 6-1.3 0-2-.9-3.7-.9-1.6 0-2.5.9-3.6.9C4 21.4.9 15.7.9 11.6c0-3.7 2.1-6.1 5.2-6.1 1.4 0 2.8.9 3.8.9s2.6-1 4-1c1.6 0 3 .6 4.1 1.9Z" />
+    </svg>
+    <strong>Safari</strong>
+    {["File", "Edit", "View", "History", "Bookmarks", "Window", "Help"].map(label => <span key={label}>{label}</span>)}
+    <span className="lv-desktop-status">
+      <BatteryFull size={21} /><Wifi size={16} /><Search size={14} />
+      <svg width="17" height="16" viewBox="0 0 17 16" fill="currentColor">
+        <rect x="1" y="1" width="15" height="6" rx="3" />
+        <rect x="1" y="9" width="15" height="6" rx="3" />
+        <circle cx="4" cy="4" r="2" fill="#27305a" /><circle cx="13" cy="12" r="2" fill="#27305a" />
+      </svg>
+      {clock}
+    </span>
+  </div>;
+}
+
 function CampaignPreview() {
   const [section, setSection] = useState<typeof previewSections[number]["label"]>("Overview");
+  const [alaska, setAlaska] = useState(true);
+  const [windowState, setWindowState] = useState<"open" | "closed" | "minimized" | "zoomed">("open");
+  const preview = useRef<HTMLElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const drag = useRef({ x: 0, y: 0 });
+  const hidden = windowState === "closed" || windowState === "minimized";
+  const zoomed = windowState === "zoomed";
+  function hide(state: "closed" | "minimized") {
+    if (state === "closed") {
+      setSection("Overview");
+      preview.current?.style.removeProperty("--x");
+      preview.current?.style.removeProperty("--y");
+    }
+    setWindowState(state);
+    launcher.current?.focus({ preventScroll: true });
+  }
+  function toggleZoom() {
+    setWindowState(zoomed ? "open" : "zoomed");
+  }
   const rows = section === "Tasks" ? tasks : section === "Reviews" ? submitted : submitted.slice(-3);
-  return <div className="lv-preview-stage">
-    <section className="lv-preview" aria-label="Example campaign">
-      <div className="lv-window-bar">
-        <span className="lv-window-dots" aria-hidden="true"><i /><i /><i /></span>
-        <span><Layers3 size={14} /> Campaigns <ChevronRight size={13} /> Product review sentiment</span>
-        <span className="lv-demo-label">Devnet example</span>
-      </div>
-      <div className="lv-preview-body">
-        <div className="lv-preview-nav" role="group" aria-label="Explore example campaign">
-          <div><Image unoptimized src="/vault.svg" alt="" width={25} height={25} /> LabelVault</div>
-          {previewSections.map(({ icon: Icon, label }) =>
-            <button key={label} aria-pressed={section === label} onClick={() => setSection(label)}>
-              <Icon size={16} /> {label}
-            </button>)}
-          <span><span className="lv-solana-mark" aria-hidden="true"><i /><i /><i /></span> Solana Devnet</span>
+  return <figure>
+    <div className="lv-preview-stage" data-wallpaper={alaska ? "denali" : "aoraki"}>
+      <DesktopMenu />
+      <section className="lv-preview" aria-label="Example campaign" ref={preview} inert={hidden} data-window={windowState}>
+        <div className="lv-window-bar"
+          onDoubleClick={event => { if (!(event.target as Element).closest("button")) toggleZoom(); }}
+          onPointerDown={event => {
+            if (zoomed || event.button !== 0 || (event.target as Element).closest("button")) return;
+            const style = preview.current!.style;
+            drag.current = { x: event.clientX - (parseFloat(style.getPropertyValue("--x")) || 0),
+              y: event.clientY - (parseFloat(style.getPropertyValue("--y")) || 0) };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={event => {
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+            const win = preview.current!;
+            const maxX = win.offsetLeft - 4;
+            const maxY = win.offsetTop - 40;
+            const bottom = win.parentElement!.clientHeight - win.offsetTop - win.offsetHeight - 78;
+            win.style.setProperty("--x", Math.max(-maxX, Math.min(maxX, event.clientX - drag.current.x)) + "px");
+            win.style.setProperty("--y", Math.max(-maxY, Math.min(bottom, event.clientY - drag.current.y)) + "px");
+          }}>
+          <span className="lv-window-dots">
+            <button type="button" aria-label="Close preview" onClick={() => hide("closed")}><X /></button>
+            <button type="button" aria-label="Minimize preview" onClick={() => hide("minimized")}><Minus /></button>
+            <button type="button" aria-label={zoomed ? "Restore window size" : "Zoom preview"} onClick={toggleZoom}><MoveDiagonal2 /></button>
+          </span>
+          <span className="lv-safari-nav" aria-hidden="true"><PanelLeft /><ChevronDown /><ChevronLeft /><ChevronRight /></span>
+          <span className="lv-safari-url" aria-hidden="true">
+            <LockKeyhole size={11} />labelvault-five.vercel.app<RotateCw size={13} />
+          </span>
+          <span className="lv-safari-tools" aria-hidden="true"><Share /><Plus /><Copy /></span>
         </div>
-        <div className="lv-preview-main">
-          <div className="lv-preview-heading">
-            <h2>Product review sentiment</h2>
-            <span className="lv-preview-funded"><i /> Funded</span>
+        <div className="lv-preview-body">
+          <div className="lv-preview-nav" role="group" aria-label="Explore example campaign">
+            <div><Image unoptimized src="/vault.svg" alt="" width={25} height={25} /> LabelVault</div>
+            {previewSections.map(({ icon: Icon, label }) =>
+              <button key={label} aria-pressed={section === label} onClick={() => setSection(label)}>
+                <Icon size={16} /> {label}
+              </button>)}
+            <span><span className="lv-solana-mark" aria-hidden="true"><i /><i /><i /></span> Solana Devnet</span>
           </div>
-          <dl className="lv-preview-stats">
-            <div><dt><LockKeyhole size={14} /> Initial deposit</dt><dd>{tokens(sample.totalDeposit)} <small>TEST</small></dd></div>
-            <div><dt><ListChecks size={15} /> Submitted</dt><dd>{submitted.length} <small>/ {sample.taskCount}</small></dd></div>
-            <div><dt><CircleCheck size={14} /> Settled</dt><dd>{settled.length} <small>/ {sample.taskCount}</small></dd></div>
-          </dl>
-          <div className="lv-progress" aria-hidden="true">
-            {tasks.map(({ id, status }) => <i key={id} data-status={status} />)}
-          </div>
-          <div className="lv-preview-detail" key={section} tabIndex={0} aria-label={section + " details"} role="region">
-            {section === "Escrow" ? <>
-              <h3>Initial deposit per task</h3>
-              <dl>{([
-                ["Trainer reward", sample.trainerReward], ["Reviewer reserve", sample.reviewFee * 3n],
-                ["Treasury", sample.treasuryShare], ["Buyback", sample.buybackShare],
-              ] as const).map(([label, amount]) => <div className="lv-example-row" key={label}>
-                <dt>{label}</dt><dd>{tokens(amount)} TEST</dd>
-              </div>)}</dl>
-            </> : <>
-              <h3>{section === "Overview" ? "Recent submissions" : section === "Reviews" ? "Review results" : "All tasks"}</h3>
-              <ol>{rows.map(({ id, prompt, status }) => (
-                <li className="lv-example-row" key={id}>
-                  <span>#{id}</span>
-                  <span title={prompt}>{prompt}</span>
-                  <span data-status={status}>{section === "Reviews" ? "2 approvals" : status}</span>
-                </li>
-              ))}</ol>
-            </>}
+          <div className="lv-preview-main">
+            <div className="lv-preview-heading">
+              <h2>Product review sentiment</h2>
+              <span className="lv-preview-funded"><i /> Funded</span>
+            </div>
+            <dl className="lv-preview-stats">
+              <div><dt><LockKeyhole size={14} /> Initial deposit</dt><dd>{tokens(sample.totalDeposit)} <small>TEST</small></dd></div>
+              <div><dt><ListChecks size={15} /> Submitted</dt><dd>{submitted.length} <small>/ {sample.taskCount}</small></dd></div>
+              <div><dt><CircleCheck size={14} /> Settled</dt><dd>{settled.length} <small>/ {sample.taskCount}</small></dd></div>
+            </dl>
+            <div className="lv-progress" aria-hidden="true">
+              {tasks.map(({ id, status }) => <i key={id} data-status={status} />)}
+            </div>
+            <div className="lv-preview-detail" key={section} tabIndex={0} aria-label={section + " details"} role="region">
+              {section === "Escrow" ? <>
+                <h3>Initial deposit per task</h3>
+                <dl>{([
+                  ["Trainer reward", sample.trainerReward], ["Reviewer reserve", sample.reviewFee * 3n],
+                  ["Treasury", sample.treasuryShare], ["Buyback", sample.buybackShare],
+                ] as const).map(([label, amount]) => <div className="lv-example-row" key={label}>
+                  <dt>{label}</dt><dd>{tokens(amount)} TEST</dd>
+                </div>)}</dl>
+              </> : <>
+                <h3>{section === "Overview" ? "Recent submissions" : section === "Reviews" ? "Review results" : "All tasks"}</h3>
+                <ol>{rows.map(({ id, prompt, status }) => (
+                  <li className="lv-example-row" key={id}>
+                    <span>#{id}</span>
+                    <span title={prompt}>{prompt}</span>
+                    <span data-status={status}>{section === "Reviews" ? "2 approvals" : status}</span>
+                  </li>
+                ))}</ol>
+              </>}
+            </div>
           </div>
         </div>
-      </div>
-    </section>
-  </div>;
+      </section>
+      <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState("open")} />
+    </div>
+    <figcaption className="lv-demo-label">
+      <span>Devnet example</span>
+      <button onClick={() => setAlaska(!alaska)} title={alaska ? "Switch to New Zealand" : "Switch to Alaska"}>
+        <Mountain size={15} />{alaska ? "Denali, Alaska" : "Aoraki, New Zealand"}<ChevronDown size={13} />
+      </button>
+    </figcaption>
+  </figure>;
 }
 
 function CampaignFacts() {
@@ -267,13 +350,16 @@ function Pricing({ onEnter }: { onEnter: Enter }) {
 export function Landing({ onEnter }: { onEnter: Enter }) {
   return <>
     <section className="lv-hero">
-      <div className="lv-hero-copy">
-        <h1>Data labeling, <em>paid on Solana.</em></h1>
-        <p>Fund tasks in escrow, get independent reviews, and export verified training data for your AI models.</p>
-        <div className="actions lv-hero-actions">
-          <button className="button primary" onClick={() => onEnter("My campaigns", true)}>Create a campaign <ArrowUpRight size={17} /></button>
-          <button className="button outline" onClick={() => onEnter("Campaigns")}>Find tasks <ArrowRight size={16} /></button>
+      <div className="lv-hero-intro">
+        <div className="lv-hero-copy">
+          <h1>Data labeling, <em>paid on Solana.</em></h1>
+          <p>Fund AI labeling tasks in escrow. Reviewers check each answer. You can verify its fingerprint on Solana.</p>
+          <div className="actions lv-hero-actions">
+            <button className="button primary" onClick={() => onEnter("My campaigns", true)}>Create a campaign <ArrowUpRight size={17} /></button>
+            <button className="button outline" onClick={() => onEnter("Campaigns")}>Find tasks <ArrowRight size={16} /></button>
+          </div>
         </div>
+        <AnswerPrint review={tasks[0].prompt} />
       </div>
       <CampaignPreview />
     </section>

@@ -5,7 +5,7 @@ import { useTheme } from "next-themes";
 import { getWallets } from "@wallet-standard/app";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleHelp,
-  Clock3, FileText, Fingerprint, Layers3, RefreshCw, ShieldCheck, Wallet, Sun, Moon, X, Database, ClipboardCheck, Settings2, Download, LockKeyhole, PanelTop } from "lucide-react";
+  Clock3, FileText, Fingerprint, Layers3, RefreshCw, ShieldCheck, Wallet, Sun, Moon, X, Database, ClipboardCheck, Settings2, Download, LockKeyhole, Menu, PanelTop } from "lucide-react";
 import { CampaignStatus, SubmissionStatus } from "@/shared/generated/types";
 import { Landing } from "@/components/labelvault/landing";
 import { CampaignForm } from "@/components/labelvault/campaign-form";
@@ -63,6 +63,29 @@ function Address({ value, label }: { value: string; label?: string }) {
 
 function value(event: FormEvent<HTMLFormElement>, name: string) {
   return String(new FormData(event.currentTarget).get(name) ?? "");
+}
+
+function ProductNav() {
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  return <nav className="lv-public-nav" aria-label="Product"
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={event => {
+      if (event.key === "Escape" && open) {
+        setOpen(false);
+        toggle.current?.focus();
+      }
+    }}>
+    <button ref={toggle} aria-label="Navigation menu" aria-expanded={open} aria-controls="product-links"
+      onClick={() => setOpen(!open)}>{open ? <X size={19} /> : <Menu size={19} />}</button>
+    <div id="product-links" onClick={() => setOpen(false)}>
+      <a href="#about">About</a>
+      <a href="#workflow">Product tour</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/krshn0x/labelvault" rel="noreferrer" target="_blank">GitHub <ArrowUpRight size={14} /></a>
+    </div>
+  </nav>;
 }
 
 function ThemeToggle() {
@@ -360,14 +383,7 @@ export default function Home() {
         <button className="brand" onClick={() => navigate(landing)} aria-label="LabelVault home">
           <Image unoptimized src="/vault.svg" alt="" width="40" height="40" /> <span>LabelVault</span>
         </button>
-        {!mode && <nav className="lv-public-nav" aria-label="Product">
-          <a href="#about">About</a>
-          <a href="#organizations">Organizations</a>
-          <a href="#trainers">Trainers</a>
-          <a href="#reviewers">Reviewers</a>
-          <a href="#pricing">Pricing</a>
-          <a href="#faq">FAQ</a>
-        </nav>}
+        {!mode && <ProductNav />}
         <div className="header-controls">
           <ThemeToggle />
           {mode && <span className="network"><i /> <span className="lv-solana">Solana </span>Devnet</span>}

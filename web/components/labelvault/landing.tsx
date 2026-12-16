@@ -1,8 +1,8 @@
 import Image from "next/image";
 import { useState } from "react";
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardCheck, Database,
-  FileJson, Fingerprint, Layers3, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, ZoomIn,
+  ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, ClipboardCheck, Database,
+  FileJson, Fingerprint, Layers3, LayoutDashboard, ListChecks, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, ZoomIn,
 } from "lucide-react";
 import { MAX_TASKS } from "@/shared/dataset";
 import { campaignFunding } from "@/shared/funding";
@@ -47,7 +47,7 @@ const roles = [
     action: "Open review desk",
     screenshot: "review",
     width: 1124,
-    height: 1430,
+    height: 1602,
     alt: "Review desk showing the original prompt, the trainer’s answer, an approval, a rating of five out of five and a review note.",
   },
 ] as const;
@@ -64,44 +64,93 @@ const questions = [
 
 const demoShares = { trainerBps: 4000, reviewerBps: 3000, treasuryBps: 1500, buybackBps: 1500 };
 const unit = 1_000_000n;
-const sample = campaignFunding(unit, 10, demoShares);
+
 function tokens(value: bigint) {
   const [whole, fraction = ""] = formatScaledUnits(value, 6).split(".");
   return whole + "." + fraction.padEnd(2, "0");
 }
 
+const previewSections = [
+  { label: "Overview", icon: LayoutDashboard },
+  { label: "Tasks", icon: ListChecks },
+  { label: "Reviews", icon: ShieldCheck },
+  { label: "Escrow", icon: Wallet },
+] as const;
+
+const exampleTasks = [
+  ["The replacement arrived a day early and works perfectly.", "Settled"],
+  ["Easy to set up, but the battery barely lasts an hour.", "Settled"],
+  ["I ordered the black case and received the blue one.", "Settled"],
+  ["The fabric feels soft and the fit is just right.", "Settled"],
+  ["The new update fixed my connection issues.", "Accepted"],
+  ["The box was damaged, but the headphones work.", "Accepted"],
+  ["Shipping took two weeks longer than promised.", "Open"],
+  ["This is my third order from this store.", "Open"],
+  ["The guide was clear and easy to follow.", "Open"],
+  ["It stopped charging after three days.", "Open"],
+] as const;
+const tasks = exampleTasks.map(([prompt, status], i) => ({
+  id: String(i + 1).padStart(2, "0"), prompt, status,
+}));
+const sample = campaignFunding(unit, tasks.length, demoShares);
+const submitted = tasks.filter(({ status }) => status !== "Open");
+const settled = submitted.filter(({ status }) => status === "Settled");
+
 function CampaignPreview() {
+  const [section, setSection] = useState<typeof previewSections[number]["label"]>("Overview");
+  const rows = section === "Tasks" ? tasks : section === "Reviews" ? submitted : submitted.slice(-3);
   return <div className="lv-preview-stage">
     <section className="lv-preview" aria-label="Example campaign">
-      <div className="lv-preview-top">
-        <span><Layers3 size={16} /> Example campaign</span>
-        <span className="lv-preview-funded"><i /> Funded</span>
+      <div className="lv-window-bar">
+        <span className="lv-window-dots" aria-hidden="true"><i /><i /><i /></span>
+        <span><Layers3 size={14} /> Campaigns <ChevronRight size={13} /> Product review sentiment</span>
+        <span className="lv-demo-label">Devnet example</span>
       </div>
       <div className="lv-preview-body">
-        <h2>Product review sentiment</h2>
-        <p>Text classification · 10 tasks</p>
-        <div className="lv-preview-progress">
-          <div className="lv-donut">
-            <strong>60%</strong>
-            <span>Submitted</span>
-          </div>
-          <dl>
-            <div><dt>Settled</dt><dd>4</dd></div>
-            <div><dt>In approval window</dt><dd>2</dd></div>
-            <div><dt>Open tasks</dt><dd>4</dd></div>
-          </dl>
+        <div className="lv-preview-nav" role="group" aria-label="Explore example campaign">
+          <div><Image unoptimized src="/vault.svg" alt="" width={25} height={25} /> LabelVault</div>
+          {previewSections.map(({ icon: Icon, label }) =>
+            <button key={label} aria-pressed={section === label} onClick={() => setSection(label)}>
+              <Icon size={16} /> {label}
+            </button>)}
+          <span><span className="lv-solana-mark" aria-hidden="true"><i /><i /><i /></span> Solana Devnet</span>
         </div>
-        <div className="lv-preview-metrics">
-          <div><span><LockKeyhole size={14} /> Initial deposit</span><strong>{tokens(sample.totalDeposit)} <small>TEST</small></strong></div>
-          <div><span><Wallet size={14} /> Trainer reward</span><strong>{tokens(unit)} <small>TEST / task</small></strong></div>
+        <div className="lv-preview-main">
+          <div className="lv-preview-heading">
+            <h2>Product review sentiment</h2>
+            <span className="lv-preview-funded"><i /> Funded</span>
+          </div>
+          <dl className="lv-preview-stats">
+            <div><dt><LockKeyhole size={14} /> Initial deposit</dt><dd>{tokens(sample.totalDeposit)} <small>TEST</small></dd></div>
+            <div><dt><ListChecks size={15} /> Submitted</dt><dd>{submitted.length} <small>/ {sample.taskCount}</small></dd></div>
+            <div><dt><CircleCheck size={14} /> Settled</dt><dd>{settled.length} <small>/ {sample.taskCount}</small></dd></div>
+          </dl>
+          <div className="lv-progress" aria-hidden="true">
+            {tasks.map(({ id, status }) => <i key={id} data-status={status} />)}
+          </div>
+          <div className="lv-preview-detail" key={section} tabIndex={0} aria-label={section + " details"} role="region">
+            {section === "Escrow" ? <>
+              <h3>Initial deposit per task</h3>
+              <dl>{([
+                ["Trainer reward", sample.trainerReward], ["Reviewer reserve", sample.reviewFee * 3n],
+                ["Treasury", sample.treasuryShare], ["Buyback", sample.buybackShare],
+              ] as const).map(([label, amount]) => <div className="lv-example-row" key={label}>
+                <dt>{label}</dt><dd>{tokens(amount)} TEST</dd>
+              </div>)}</dl>
+            </> : <>
+              <h3>{section === "Overview" ? "Recent submissions" : section === "Reviews" ? "Review results" : "All tasks"}</h3>
+              <ol>{rows.map(({ id, prompt, status }) => (
+                <li className="lv-example-row" key={id}>
+                  <span>#{id}</span>
+                  <span title={prompt}>{prompt}</span>
+                  <span data-status={status}>{section === "Reviews" ? "2 approvals" : status}</span>
+                </li>
+              ))}</ol>
+            </>}
+          </div>
         </div>
       </div>
     </section>
-    <div className="lv-preview-payment">
-      <span><Check size={19} strokeWidth={3} /></span>
-      <div><strong>Reward sent</strong><small>Task 04 · Settled</small></div>
-      <b>+{tokens(unit)} TEST</b>
-    </div>
   </div>;
 }
 
@@ -219,15 +268,12 @@ export function Landing({ onEnter }: { onEnter: Enter }) {
   return <>
     <section className="lv-hero">
       <div className="lv-hero-copy">
-        <div className="lv-hero-kicker"><span className="lv-solana-mark" aria-hidden="true"><i /><i /><i /></span> Solana Devnet</div>
-        <h1>Data labeling,<br /><em>paid on Solana.</em></h1>
-        <p>LabelVault helps AI teams turn raw text into reviewed training data. Fund tasks in escrow, pay trainers for settled answers, and export a dataset you can check against Solana.</p>
+        <h1>Data labeling, <em>paid on Solana.</em></h1>
+        <p>Fund tasks in escrow, get independent reviews, and export verified training data for your AI models.</p>
         <div className="actions lv-hero-actions">
-          <button className="button primary" onClick={() => onEnter("My campaigns", true)}>Create a campaign <ArrowRight size={17} /></button>
-          <button className="button outline" onClick={() => onEnter("Campaigns")}>Find tasks</button>
-          <a className="text-button" href="#workflow">Product tour <ArrowDown size={15} /></a>
+          <button className="button primary" onClick={() => onEnter("My campaigns", true)}>Create a campaign <ArrowUpRight size={17} /></button>
+          <button className="button outline" onClick={() => onEnter("Campaigns")}>Find tasks <ArrowRight size={16} /></button>
         </div>
-        <div className="lv-hero-assurances"><span><LockKeyhole size={15} /> Funded upfront</span><span><ShieldCheck size={16} /> Independent review</span></div>
       </div>
       <CampaignPreview />
     </section>

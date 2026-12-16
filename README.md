@@ -124,18 +124,13 @@ buyback share  = floor(task price × buyback bps / 10,000)
 
 ## Architecture
 
-The wallet signs transactions. The Anchor program enforces permissions, deadlines and token transfers. The API stores the text needed to work on a task and checks finalized Solana accounts before publishing it.
+The web app sends the trainer's answer to `/api/vault`, which saves a draft in Cloudflare D1 and builds an unsigned transaction. The trainer's wallet signs and sends the transaction to Solana, where the Anchor program records the answer fingerprint and starts the review deadline.
 
-```mermaid
-flowchart TD
-    App["LabelVault web app"] -->|Sign a challenge or transaction| Wallet["Solana wallet"]
-    App <-->|Drafts, quotes and exports| API["/api/vault"]
-    API <-->|Sessions and text| DB[("Cloudflare D1")]
-    Wallet -->|Signed transaction| Program["LabelVault Anchor program"]
-    API -->|Read finalized accounts| RPC["Solana RPC"]
-    RPC --> Program
-    Program -->|Campaign PDA authorizes payouts| Escrow["SPL token escrow"]
-```
+![The web app exchanges drafts with the API and requests signatures from the wallet. The wallet sends transactions to the Anchor program, which controls SPL escrow. The API reads finalized state over Solana RPC before publishing text in D1.](docs/diagrams/architecture.png)
+
+The dashed arrow shows how the API confirms a submission. It reads the finalized account through Solana RPC and checks the trainer and fingerprint against the draft. Once they match, the API publishes the answer for eligible reviewers.
+
+[Open the full-size diagram](docs/diagrams/architecture.png) · [Editable Excalidraw source](docs/diagrams/architecture.excalidraw)
 
 ### On-chain accounts
 
@@ -259,4 +254,4 @@ The [FYEO remediation record](docs/security-remediation.md) maps 18 findings to 
 | [`web/cli/`](web/cli/) | Release checks, local rehearsals and resumable Devnet sessions |
 | [`docs/testing.md`](docs/testing.md) | Build prerequisites, test commands and expected behavior |
 
-The seven diagrams are excerpts from *LabelVault: Escrowed Data Labelling on Solana*, Revision 2, by Swastik Tiwari and Krishna Gupta (figures 1, 4, 6, 7, 18, 21 and 22). The instruction reference and refund rules describe the security-upgraded program.
+The architecture diagram illustrates the current implementation. The other seven diagrams come from *LabelVault: Escrowed Data Labelling on Solana*, Revision 2, by Swastik Tiwari and Krishna Gupta (figures 1, 4, 6, 7, 18, 21 and 22).

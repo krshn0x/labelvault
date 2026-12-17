@@ -1,5 +1,7 @@
 # FYEO security review remediation
 
+This historical record refers to the original integrated application and the real Solana program. The retired hosted API and storage implementation can be inspected at [commit dfc5b59](https://github.com/krshn0x/labelvault/tree/dfc5b59). The current public web demo uses a local simulation.
+
 The seven-page FYEO Security Code Review of commit `24bbe30`, completed December 13, 2026, reported 18 findings. This record maps every finding to the implementation and verification work. Several findings describe the same underlying issue.
 
 The on-chain fixes are deployed to Devnet. The hosted database migration, matching app rollout and follow-up FYEO scan are pending.

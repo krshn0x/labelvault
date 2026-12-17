@@ -4,6 +4,8 @@ LabelVault is a Solana escrow program and web app for human-reviewed AI training
 
 A trainer can see that the campaign is funded before taking a task. The owner can inspect a preview and challenge an accepted answer before payment. After settlement, each exported label carries the address and fingerprint of its on-chain submission.
 
+**[Interactive workflow demo](https://labelvault-five.vercel.app/)** · Simulated TEST balances, optional Phantom connection, and browser-local data. No hosted database required.
+
 **Solana Devnet** · [Program on Explorer](https://explorer.solana.com/address/5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn?cluster=devnet) · [Finalized upgrade](https://explorer.solana.com/tx/2duNbhs6obtQZTXBcJ3xXvJbf6NgzVAdW2P6ZzP3m9K5F97tn8834NFtqxkdoHTApH2y58RZE8hEd7Z98fXBzYny?cluster=devnet) · [Test results](#test-results)
 
 **Program ID** `5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn`
@@ -22,9 +24,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by the development server. The homepage includes a budget calculator and screenshots of the organization, trainer and reviewer workspaces. Both are available without a wallet.
-
-For a complete local run, follow the [Worker, D1 and Surfpool setup](docs/testing.md#test-the-worker-end-to-end). It exercises sign-in, funding, review, settlement and export with a local database and an offline Solana ledger.
+Open the URL printed by the development server and select **Open demo**. Use the Organization, Trainer and independent Reviewer roles to simulate funding, labeling, majority review, the owner approval window, settlement and JSONL export. Connect Phantom optionally to display your wallet address. A real on-chain rehearsal is available separately using the [offline validator instructions](docs/testing.md).
 
 ## Campaign walkthrough
 
@@ -70,19 +70,7 @@ The **approval window** starts when the second approval arrives. Its duration co
 
 ### 4. Export settled labels
 
-The owner can download the dataset from the workspace or request it with an authenticated session.
-
-```http
-GET /api/vault?campaign=<campaign-address>&export=jsonl
-```
-
-Each line is a JSON object. The example uses placeholders for the two account addresses and the fingerprint.
-
-```json
-{"campaign":"<campaign-address>","taskIndex":0,"prompt":"Classify the sentiment and explain why. The latte was smooth and the barista was welcoming.","submission":"<submission-address>","answerFingerprint":"<64-hex-characters>","answer":"Positive. The customer praises both the drink and the service."}
-```
-
-The API checks the trainer, task index and salted answer fingerprint against the finalized submission. It skips any answer with missing or inconsistent content. Compare `X-LabelVault-Settled-Count` with `X-LabelVault-Exported-Count` to catch gaps. The [export verifier](web/cli/finish-plan.ts) checks addresses, fingerprints, duplicate rows and missing tasks against the ledger and the demo's saved answers.
+The organization can download settled records as JSONL from the demo workspace. Each record includes the campaign identifier, task index, prompt, answer, SHA-256 fingerprint, and a `demo: true` flag. These records illustrate the dataset format. The direct ledger rehearsal verifies the program's real on-chain submission fingerprints and escrow balances.
 
 ## Escrow accounting
 
@@ -124,9 +112,9 @@ buyback share  = floor(task price × buyback bps / 10,000)
 
 ## Architecture
 
-The web app sends the trainer's answer to `/api/vault`, which saves a draft in Cloudflare D1 and builds an unsigned transaction. The trainer's wallet signs and sends the transaction to Solana, where the Anchor program records the answer fingerprint and starts the review deadline.
+The diagram below documents the original integrated architecture. The current web demo runs the lifecycle locally in the browser. The Anchor program remains responsible for on-chain escrow, answer fingerprints, votes, deadlines and payouts when driven by the direct ledger client.
 
-![The web app exchanges drafts with the API and requests signatures from the wallet. The wallet sends transactions to the Anchor program, which controls SPL escrow. The API reads finalized state over Solana RPC before publishing text in D1.](docs/diagrams/architecture.png)
+![Original architecture: the web app exchanges drafts with the API and requests signatures from the wallet. The wallet sends transactions to the Anchor program, which controls SPL escrow. The API reads finalized state over Solana RPC before publishing text in D1.](docs/diagrams/architecture.png)
 
 The dashed arrow shows how the API confirms a submission. It reads the finalized account through Solana RPC and checks the trainer and fingerprint against the draft. Once they match, the API publishes the answer for eligible reviewers.
 
@@ -149,14 +137,9 @@ The campaign ID is a little-endian `u64`. The task index is a little-endian `u32
 
 ![The campaign PDA controls escrow. Settlement pays three recipients atomically, while reviewers and the owner withdraw through separate instructions.](docs/diagrams/token-transfers.png)
 
-### Off-chain content and recovery
+### Demo content and original architecture
 
-- **Sign-in.** The wallet signs a single-use challenge that expires in five minutes. The API creates an eight-hour HTTP-only session. Sign-in requires no token transfer.
-- **Publication.** D1 stores prompts, answers, review notes and veto reasons. The API fingerprints answer, review and veto drafts with SHA-256 over a version prefix, random salt and serialized payload. After finality, it checks the corresponding on-chain record before publishing.
-- **Visibility.** The trainer and an eligible reviewer can read the full answer. During the approval window the owner sees up to one third of it, capped at 180 characters. Settlement unlocks the full text for the owner.
-- **Recovery.** If the transaction finalizes while publication is interrupted, retry publication using the saved draft. The [demo workflow](web/cli/seed-workflow.ts) saves the campaign ID and fingerprints before signing and checks the ledger before retrying a deposit.
-
-The exported fingerprint can be compared directly with the submission account. Recomputing it also requires the salt and serialized draft held by the API. The original prompt text lives in D1, so restoring the dataset depends on that storage.
+The demo uses browser-local sample data and computes SHA-256 fingerprints for submitted answers. Exported JSONL records are explicitly marked as demo data. Optional wallet connection displays a public address only. The original hosted API and storage design, including authenticated drafts and finalized publication, is available in the [previous integrated release](https://github.com/krshn0x/labelvault/tree/dfc5b59). The direct ledger scripts remain available for real program testing.
 
 ## Instruction reference
 
@@ -228,30 +211,25 @@ npm run demo
 
 ![Random actions exercise four invariants covering escrow solvency, the task budget, single payment and trainer eligibility](docs/diagrams/accounting-tests.png)
 
-The rehearsal checks that escrow covers all obligations, payments plus releases stay within each task's price, each share is paid at most once, and only eligible answers earn trainer rewards. Set `LABELVAULT_FUZZ_SEED` to replay a sequence. Use a fresh validator for the [security regressions](docs/testing.md#fyeo-security-regressions) and another for the [full API integration test](docs/testing.md#test-the-worker-end-to-end).
+The rehearsal checks that escrow covers all obligations, payments plus releases stay within each task's price, each share is paid at most once, and only eligible answers earn trainer rewards. Set `LABELVAULT_FUZZ_SEED` to replay a sequence. Use a fresh validator for the [security regressions](docs/testing.md#fyeo-security-regressions).
 
 </details>
 
 ## Deployment
 
-| Host | Database access | Verification |
-| --- | --- | --- |
-| [Vercel](web/DEPLOY-VERCEL.md) | Next.js runs from `web/` and accesses D1 through Cloudflare's server-side API. | `npm run check:vercel` |
-| [Cloudflare Workers](web/DEPLOY-CLOUDFLARE.md) | The Worker uses its native `DB` binding. | `npm run check:deploy` with `LABELVAULT_SITE` set |
+Deploy the Next.js web demo from `web/` using the [Vercel guide](web/DEPLOY-VERCEL.md). No environment variables, database, or RPC connection are required. The deployed Solana program and its direct test tooling are separate from the browser simulation.
 
-Both hosts use the [D1 migrations](web/drizzle/), a dedicated Devnet RPC and the configured demo mint. The live checks use a temporary wallet to test sign-in, replay protection, an authenticated RPC read and sign-out. The [hosted campaign guide](docs/testing.md#run-the-hosted-devnet-demo) covers the two transaction sessions and the intervening approval window.
-
-The [FYEO remediation record](docs/security-remediation.md) maps 18 findings to code changes and regression tests. It also documents the release hashes, access controls, storage limits and upgrade procedure. A follow-up vendor scan remains unverified.
+The [FYEO remediation record](docs/security-remediation.md) documents the original integrated release and on-chain security fixes. A follow-up vendor scan remains unverified.
 
 ## Repository guide
 
 | Path | Contents |
 | --- | --- |
 | [`programs/labelvault/src/lib.rs`](programs/labelvault/src/lib.rs) | Anchor instructions, account constraints, payout logic and errors |
-| [`web/app/`](web/app/) | Wallet workspace and [vault API](web/app/api/vault/route.ts) |
+| [`web/app/`](web/app/) | Database-free demo entry point and wallet connection |
 | [`web/shared/`](web/shared/) | Dataset parser, funding arithmetic, account readers and generated client |
-| [`web/db/`](web/db/) | D1 schema and host-specific database adapters |
+| [`web/components/labelvault/`](web/components/labelvault/) | Landing, wallet UI, and local workflow simulation |
 | [`web/cli/`](web/cli/) | Release checks, local rehearsals and resumable Devnet sessions |
 | [`docs/testing.md`](docs/testing.md) | Build prerequisites, test commands and expected behavior |
 
-The architecture diagram illustrates the current implementation. The other seven diagrams come from *LabelVault: Escrowed Data Labelling on Solana*, Revision 2, by Swastik Tiwari and Krishna Gupta (figures 1, 4, 6, 7, 18, 21 and 22).
+The architecture diagram illustrates the original integrated system. The other seven diagrams come from *LabelVault: Escrowed Data Labelling on Solana*, Revision 2, by Swastik Tiwari and Krishna Gupta (figures 1, 4, 6, 7, 18, 21 and 22).

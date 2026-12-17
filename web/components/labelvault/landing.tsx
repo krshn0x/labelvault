@@ -57,7 +57,7 @@ const roles = [
 
 const questions = [
   ["What kinds of data can I label?", "LabelVault supports text prompts and written answers. You can ask trainers to classify a product review, route a support ticket to the right team, or compare two replies and explain which one better answers a question."],
-  ["Do I need a wallet to try LabelVault?", "You can browse the workspace screenshots and estimate a budget here without signing anything. To open the workspace, connect a Solana wallet and sign a one-time message. Funding, submissions and votes each require a separate transaction."],
+  ["Do I need a wallet to try LabelVault?", "The interactive workflow demo runs in your browser without a wallet. You can optionally connect Phantom to display your address. Demo actions use simulated TEST tokens and require no transactions."],
   ["What can I upload?", "Add up to " + MAX_TASKS + " text prompts per campaign. Use a CSV column named prompt, a prompt field on each JSONL line, or paste one prompt per line. The import screen points out rows that need fixing."],
   ["What if the reviewers disagree?", "A third reviewer breaks the tie. Two matching votes decide whether the answer passes. Trainers cannot review their own submissions. The two approving reviewers earn fees after accepted work settles. Rejected work pays no fees and returns the task budget to its owner."],
   ["Can an owner reject an accepted answer?", "Yes. The owner can preview the answer and reject it with a reason before the window closes. The demo uses 72 hours from acceptance. After that, anyone can submit the settlement transaction for an eligible answer. The owner can then export the full answer."],
@@ -188,7 +188,7 @@ function CampaignPreview() {
               <button key={label} aria-pressed={section === label} onClick={() => setSection(label)}>
                 <Icon size={16} /> {label}
               </button>)}
-            <span><span className="lv-solana-mark" aria-hidden="true"><i /><i /><i /></span> Solana Devnet</span>
+            <span><span className="lv-solana-mark" aria-hidden="true"><i /><i /><i /></span> Solana workflow</span>
           </div>
           <div className="lv-preview-main">
             <div className="lv-preview-heading">
@@ -229,7 +229,7 @@ function CampaignPreview() {
       <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState("open")} />
     </div>
     <figcaption className="lv-demo-label">
-      <span>Devnet example</span>
+      <span>Demo example</span>
       <button onClick={() => setAlaska(!alaska)} title={alaska ? "Switch to New Zealand" : "Switch to Alaska"}>
         <Mountain size={15} />{alaska ? "Denali, Alaska" : "Aoraki, New Zealand"}<ChevronDown size={13} />
       </button>
@@ -355,7 +355,7 @@ export function Landing({ onEnter }: { onEnter: Enter }) {
           <h1>Data labeling, <em>paid on Solana.</em></h1>
           <p>Fund AI labeling tasks in escrow. Reviewers check each answer. You can verify its fingerprint on Solana.</p>
           <div className="actions lv-hero-actions">
-            <button className="button primary" onClick={() => onEnter("My campaigns", true)}>Create a campaign <ArrowUpRight size={17} /></button>
+            <button className="button primary" onClick={() => onEnter("My campaigns", true)}>Create demo campaign <ArrowUpRight size={17} /></button>
             <button className="button outline" onClick={() => onEnter("Campaigns")}>Find tasks <ArrowRight size={16} /></button>
           </div>
         </div>

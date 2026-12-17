@@ -24,27 +24,13 @@ npm run test:backend
 npm run demo
 ```
 
-The backend tests cover dataset import, funding arithmetic, review queues, network and identity checks, deployment configuration, settlement planning, and the Vercel API storage and wallet authentication flow. The rehearsal covers the campaign lifecycle, the approval deadline, and randomized escrow accounting. It loads the compiled program and creates a temporary local payer. Set `LABELVAULT_FUZZ_SEED` to replay a particular sequence. To use a funded test payer on an existing loopback validator, set `LABELVAULT_KEYPAIR` to its keypair file and `LABELVAULT_RPC` to that validator's URL.
+The tests cover dataset import, funding arithmetic, review queues, network and identity checks, settlement planning, release integrity, and the browser demo state machine. The rehearsal exercises real program instructions on the local validator.
 
-## Test the Worker end to end
+## Test the browser workflow demo
 
-Start with a fresh offline validator using the same command above. The program rehearsal and Worker test each initialize their own protocol config. From `web/`, build and serve the Worker with a fresh D1 database:
+From `web/`, run `npm run dev`, then open the sample campaign. Submit an answer as Trainer, cast two independent Reviewer approvals, switch to Organization, advance the simulated 72-hour window, settle and export JSONL. Test split votes, a third reviewer, owner rejection, reviewer fee claims and reset. No wallet or RPC is required. Connect Phantom optionally to check wallet discovery.
 
-```sh
-npm run build
-labelvault_d1_dir=$(mktemp -d)
-for migration in drizzle/0000_sour_eternals.sql drizzle/0001_special_ulik.sql drizzle/0002_security_limits.sql; do
-  node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js \
-    d1 execute DB --local --config dist/server/wrangler.json \
-    --persist-to "$labelvault_d1_dir" --file "$migration" || break
-done
-
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js \
-  dev --local --config dist/server/wrangler.json --persist-to "$labelvault_d1_dir" \
-  --ip 127.0.0.1 --port 18777 --inspector-port 0 --var SOLANA_RPC_URL:http://127.0.0.1:18899
-```
-
-Run `npm run check:site` from `web/` in another terminal. The check covers wallet authentication, CSV and JSONL import, retrying an interrupted funding flow, tiebreaks, owner rejection, settlement, reviewer claims, withdrawal, and JSONL export. It writes a summary to `.demo/local-site.json` at the repository root. `LABELVAULT_SITE` and `LABELVAULT_RPC` override the two loopback URLs. `LABELVAULT_DEMO_STATE` overrides the summary path.
+The web demo runs independently from the on-chain rehearsal.
 
 ## Check the Devnet release
 
@@ -67,9 +53,9 @@ The check verifies the Devnet genesis hash, loader, ProgramData address, authori
 
 Repeat the check immediately before an approved upgrade and after finalization. Wait for the live program to match the reviewed build before running the hosted demo. Both demo commands compare Devnet against `target/deploy/labelvault.so` before loading any signing keys. Keep the exact release artifact for both sessions.
 
-## Run the hosted devnet demo
+## Run the direct Devnet program demo
 
-Follow the [Vercel deployment guide](../web/DEPLOY-VERCEL.md) or the [Cloudflare runbook](../web/DEPLOY-CLOUDFLARE.md) to configure storage and the RPC secret and run the live deployment check. Confirm protocol settings before initializing the program. Run `npm run seed:devnet` from `web/` with the approved payer, identity directory, and site URL. After the recorded acceptance deadline, run `npm run finish:devnet` with the same settings and state file. The scripts record transaction signatures, payouts, escrow balances, and the settled-label export.
+The [Vercel deployment](../web/DEPLOY-VERCEL.md) illustrates the workflow in the browser. The direct Devnet scripts remain available for real transactions. Confirm protocol settings and the owner-approved payer and identities before initialization. Run `npm run seed:devnet` with the approved payer and identity directory. After the acceptance deadline, run `npm run finish:devnet` with the same identity directory and state file. The scripts record transaction signatures and escrow balances.
 
 ## FYEO security regressions
 
@@ -81,4 +67,4 @@ NO_DNA=1 surfpool start --offline --no-deploy --airdrop-amount 0 --ci --no-studi
 
 From `web/` in another terminal, run `LABELVAULT_RPC=http://127.0.0.1:18929 npm run test:security`. The suite tests initialization takeover, freezable mints, trainer approval, owner self-review, reviewer fee farming, deadline refunds, revocation, key rotation and payout accounting. It refuses non-loopback RPCs and sends no Devnet transactions.
 
-`npm run test:backend` also checks atomic draft and rate quotas, storage byte limits, expired-draft cleanup, wallet replay protection and streamed request-size limits using temporary in-memory SQLite storage. These local results do not replace a new FYEO scan or hosted Devnet verification.
+`npm run test:backend` checks the local demonstration and shared protocol helpers. Historical API security tests are preserved in the previous integrated release. These local results do not replace a new FYEO scan or Devnet verification.

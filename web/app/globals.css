@@ -959,3 +959,17 @@ button:not(:disabled) { cursor: pointer; }
   .lv-facts dd { font-size: 20px; }
   .header-inner:has(.lv-public-nav) .button { padding-inline: 10px; }
 }
+
+/* Local workflow demo */
+.lv-demo-notice { background: var(--accent); color: var(--foreground); }
+.lv-demo-notice span { flex: 1; min-width: 180px; }
+.lv-demo-route { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 8px 2px; color: var(--muted-foreground); font-size: 12px; }
+.lv-demo-route span { display: flex; align-items: center; gap: 6px; }
+.lv-demo-route i { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--secondary); font-style: normal; font-weight: 600; }
+.lv-demo-route span[data-active="true"] { color: var(--primary); font-weight: 600; }
+.lv-demo-route span[data-active="true"] i { color: var(--primary-foreground); background: var(--primary); }
+.lv-demo-route span[data-done="true"] i { color: var(--status-success); }
+.lv-demo-roles { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-block: 4px; }
+.lv-demo-roles > span { font-size: 12px; color: var(--muted-foreground); padding-right: 4px; }
+.lv-demo-reviewer { display: flex; gap: 5px; margin-left: auto; }
+.task-proof .fingerprint { min-width: 0; overflow-wrap: anywhere; }

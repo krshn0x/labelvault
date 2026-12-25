@@ -75,6 +75,7 @@ export default function Home() {
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [walletNotice, setWalletNotice] = useState<{ text: string; error?: boolean }>();
+  const pendingConnection = useRef<AbortController | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const { mode, selection, task, create } = location;
 
@@ -120,21 +121,42 @@ export default function Home() {
   function navigateDemo(seat: WorkspaceSeat, campaign?: string, index?: number, newCampaign = false) {
     navigate({ mode: seat, selection: campaign ?? null, task: index ?? null, create: newCampaign });
   }
+  function cancelPicker() {
+    pendingConnection.current?.abort();
+    pendingConnection.current = null;
+    setBusy(false);
+    setWalletNotice(undefined);
+    setPicker(false);
+  }
   async function connect(provider: Provider) {
-    if (busy) return;
+    if (pendingConnection.current) return;
+    const request = new AbortController();
+    pendingConnection.current = request;
     setBusy(true);
-    setWalletNotice({ text: `Approve the connection in ${provider.name}.` });
+    setWalletNotice({ text: `Open ${provider.name}, unlock it and approve the connection.` });
     try {
       const feature = provider.features["standard:connect"] as { connect: () => Promise<{ accounts: Provider["accounts"] }> };
+      // The demo only displays a public address. It needs no backend challenge or signature.
       const { accounts } = await feature.connect();
+      if (request.signal.aborted) return;
       const account = accounts.find(item => item.chains.some(chain => chain.startsWith("solana:")));
       if (!account) throw new Error("Select a Solana account in your wallet.");
       setConnected({ provider, account });
       setPicker(false);
       setWalletNotice({ text: `${provider.name} connected. The workflow remains a local simulation.` });
     } catch (error) {
-      setWalletNotice({ text: error instanceof Error ? error.message : "Wallet connection was cancelled. Try again.", error: true });
-    } finally { setBusy(false); }
+      if (request.signal.aborted) return;
+      const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+      const text = code === 4001 ? "Connection declined. Select your wallet to try again."
+        : code === -32002 ? `A request is already open. Check the ${provider.name} extension in your toolbar.`
+        : error instanceof Error && error.message ? error.message : `Unlock ${provider.name} and try again.`;
+      setWalletNotice({ text, error: true });
+    } finally {
+      if (!request.signal.aborted) {
+        pendingConnection.current = null;
+        setBusy(false);
+      }
+    }
   }
   async function disconnect() {
     if (connected) {
@@ -180,10 +202,10 @@ export default function Home() {
           <span>Interactive workflow demo</span><a className="address" href="https://explorer.solana.com/address/5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn?cluster=devnet" target="_blank" rel="noreferrer">Solana program <ArrowUpRight size={13} /></a></footer>
       </main>
     </div>
-    <dialog ref={dialog} className="modal" aria-labelledby="connect-title" onClose={() => setPicker(false)}
-      onClick={event => { if (event.target === event.currentTarget && !busy) setPicker(false); }}>
+    <dialog ref={dialog} className="modal" aria-labelledby="connect-title" onCancel={cancelPicker}
+      onClick={event => { if (event.target === event.currentTarget) cancelPicker(); }}>
       <section className="stack">
-        <div className="line"><h2 id="connect-title">Connect a Solana wallet</h2><button className="text-button" aria-label="Close wallet picker" onClick={() => setPicker(false)}><X size={19} /></button></div>
+        <div className="line"><h2 id="connect-title">Connect a Solana wallet</h2><button className="text-button" aria-label="Close wallet picker" onClick={cancelPicker}><X size={19} /></button></div>
         <p>Optional for the demo. Connecting displays your wallet address. Demo actions require no signatures or transactions.</p>
         {providers.length ? [...providers].sort((a, b) => Number(b.name === "Phantom") - Number(a.name === "Phantom")).map(provider =>
           <button className="wallet-option" key={provider.name} disabled={busy} onClick={() => void connect(provider)}>
@@ -191,7 +213,7 @@ export default function Home() {
           : <><p className="wallet-empty"><Wallet size={20} /> Open in Google Chrome with the Phantom extension installed and unlocked.</p>
             <a className="button outline" href="https://phantom.com/download" target="_blank" rel="noreferrer">Get Phantom <ArrowUpRight size={15} /></a></>}
         {walletNotice && <p role={walletNotice.error ? "alert" : "status"} className="muted">{walletNotice.text}</p>}
-        <button className="button quiet" onClick={() => setPicker(false)}>Continue without wallet</button>
+        <button className="button quiet" onClick={cancelPicker}>Continue without wallet</button>
       </section>
     </dialog>
   </>;

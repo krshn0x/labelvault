@@ -3,7 +3,7 @@ import { DesktopDock } from "./desktop-dock";
 import { AnswerPrint } from "./answer-print";
 import { useEffect, useRef, useState } from "react";
 import {
-  BatteryFull, ChevronLeft, Copy, Mountain, Minus, PanelLeft, Plus, RotateCw, Share, MoveDiagonal2, Search, Wifi, X,
+  BatteryFull, ChevronLeft, Copy, Maximize, Minimize, Mountain, Minus, PanelLeft, Plus, RotateCw, Share, MoveDiagonal2, Search, Wifi, X,
   ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, Check,
   FileJson, Fingerprint, Layers3, LayoutDashboard, ListChecks, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, ArrowDown,
 } from "lucide-react";
@@ -122,6 +122,38 @@ function DesktopMenu() {
 function CampaignPreview() {
   const [section, setSection] = useState<typeof previewSections[number]["label"]>("Overview");
   const [alaska, setAlaska] = useState(true);
+  const tour = useRef<HTMLElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    function update() {
+      setFullscreen(document.fullscreenElement === tour.current);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape" && !document.fullscreenElement) setFullscreen(false);
+    }
+    document.addEventListener("fullscreenchange", update);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("fullscreenchange", update);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
+
+  async function toggleFullscreen() {
+    if (fullscreen) {
+      if (document.fullscreenElement === tour.current) await document.exitFullscreen();
+      else setFullscreen(false);
+      return;
+    }
+    if (!tour.current) return;
+    if (hidden) setWindowState("open");
+    try {
+      await tour.current.requestFullscreen();
+    } catch {
+      // Mobile browsers and embedded pages can restrict native fullscreen.
+      setFullscreen(true);
+    }
+  }
   const [windowState, setWindowState] = useState<"open" | "closed" | "minimized" | "zoomed">("open");
   const preview = useRef<HTMLElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
@@ -141,7 +173,17 @@ function CampaignPreview() {
     setWindowState(zoomed ? "open" : "zoomed");
   }
   const rows = section === "Tasks" ? tasks : section === "Reviews" ? submitted : submitted.slice(-3);
-  return <figure className="lv-preview-tour" id="workflow">
+  return <figure className="lv-preview-tour" id="workflow" ref={tour} data-fullscreen={fullscreen}>
+    <figcaption className="lv-demo-label">
+      <span>Sample campaign</span>
+      <button type="button" onClick={() => setAlaska(!alaska)} aria-label={alaska ? "Switch to New Zealand" : "Switch to Alaska"}>
+        <Mountain size={16} /><span>{alaska ? "Denali, Alaska" : "Aoraki, New Zealand"}</span><ChevronDown size={13} />
+      </button>
+      <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? "Exit full screen" : "Full screen"}>
+        {fullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
+        <span>{fullscreen ? "Exit full screen" : "Full screen"}</span>
+      </button>
+    </figcaption>
     <div className="lv-preview-stage" data-wallpaper={alaska ? "denali" : "aoraki"}>
       <DesktopMenu />
       <section className="lv-preview" aria-label="Example campaign" ref={preview} inert={hidden} data-window={windowState}>
@@ -232,12 +274,6 @@ function CampaignPreview() {
       </section>
       <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState("open")} />
     </div>
-    <figcaption className="lv-demo-label">
-      <span>Sample campaign</span>
-      <button onClick={() => setAlaska(!alaska)} title={alaska ? "Switch to New Zealand" : "Switch to Alaska"}>
-        <Mountain size={15} />{alaska ? "Denali, Alaska" : "Aoraki, New Zealand"}<ChevronDown size={13} />
-      </button>
-    </figcaption>
   </figure>;
 }
 

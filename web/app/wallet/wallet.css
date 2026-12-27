@@ -1,0 +1,61 @@
+.wv main {
+  max-width: 1060px;
+  margin: auto;
+  padding: clamp(28px, 5vw, 68px) var(--lv-gutter);
+}
+.wv h1 {
+  font-size: clamp(29px, 4vw, 46px);
+  font-weight: 540;
+  letter-spacing: -0.055em;
+  line-height: 1.15;
+}
+.wv fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.wv .stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wv .wv-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+.wv .panel,
+.wv .modal {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.wv .network {
+  color: var(--primary);
+}
+.wv .actions {
+  font-size: 13px;
+}
+.wv .notice {
+  padding: 12px 14px;
+  background: var(--accent);
+  border-radius: 8px;
+}
+.wv .notice.error {
+  background: var(--status-danger-soft);
+}
+.wv .modal {
+  max-height: 85dvh;
+  overflow: auto;
+}
+.wv .form input[type="file"] {
+  font-size: 13px;
+  overflow: hidden;
+}
+.wv .form input::file-selector-button {
+  margin-right: 12px;
+  color: var(--primary);
+  cursor: pointer;
+}
+.wv .header-inner {
+  max-width: 1060px;
+}

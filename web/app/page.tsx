@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useTheme } from "next-themes";
 import { getWallets } from "@wallet-standard/app";
 import { useEffect, useRef, useState } from "react";
@@ -54,6 +55,7 @@ function ProductNav() {
       <a href="#about">About</a>
       <a href="#workflow">Product tour</a>
       <a href="#pricing">Pricing</a>
+      <Link href="/wallet">Wallets</Link>
       <a href="#faq">FAQ</a>
       <a href="https://github.com/krshn0x/labelvault" rel="noreferrer" target="_blank">GitHub <ArrowUpRight size={14} /></a>
     </div>
@@ -143,7 +145,7 @@ export default function Home() {
       if (!account) throw new Error("Select a Solana account in your wallet.");
       setConnected({ provider, account });
       setPicker(false);
-      setWalletNotice({ text: `${provider.name} connected. The workflow remains a local simulation.` });
+      setWalletNotice({ text: `${provider.name} connected. Local demo active. Select Wallet workspace for real transactions.` });
     } catch (error) {
       if (request.signal.aborted) return;
       const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
@@ -193,7 +195,7 @@ export default function Home() {
       <main id="main" className={mode ? "layout lv-work-main" : "layout"}>
         {mode ? <>
           <div className="lv-workbar"><div>Workspace <ChevronRight size={13} /> {views.find(view => view.seat === mode)?.label}</div>
-            <span>Local demo</span></div>
+            <Link href="/wallet" className="button outline"><Wallet size={15} /> Wallet workspace</Link></div>
           {walletNotice && !picker && <div className={`notice ${walletNotice.error ? "error" : ""}`} role={walletNotice.error ? "alert" : "status"}>
             <span>{walletNotice.text}</span><button aria-label="Dismiss wallet status" onClick={() => setWalletNotice(undefined)}><X size={15} /></button></div>}
           <DemoWorkspace seat={mode} create={create} selection={selection} taskIndex={task} onNavigate={navigateDemo} />

@@ -1,12 +1,16 @@
-# LabelVault web demo
+# LabelVault on Solana Devnet
 
-A self-contained Next.js illustration of the LabelVault campaign workflow. It includes optional Phantom wallet connection, dataset import, simulated funding, independent reviews, owner veto, settlement and JSONL export.
+[Open the 72-hour workspace](https://labelvault-five.vercel.app/wallet) or follow [the wallet guide](WALLET-WORKSPACE.md). The connected Phantom address determines access. Each transaction is simulated before explicit wallet approval. Campaigns use existing SPL tokens and on-chain deadlines.
+
+## Development
+
+Use Node.js 22.13 or later. From this directory run
 
 ```sh
 npm ci
 npm run dev
-npm run test:backend
-npm run build
 ```
 
-The workspace uses local browser storage and simulated TEST tokens. The real Solana program lives in `../programs/labelvault`. See [deployment](DEPLOY-VERCEL.md) and [program testing](../docs/testing.md).
+For verification, run `npm run check`, `npm run lint`, `npm run test:backend` and `npm run build:vercel`. The [wallet guide](WALLET-WORKSPACE.md#offline-regression-test) includes a six-wallet validator regression test. See [deployment](DEPLOY-VERCEL.md) for hosting.
+
+Only share campaign files with the intended participants. Prompts and answers are stored in plaintext in this browser profile. The Solana program stores fingerprints, votes, permissions and escrow state.

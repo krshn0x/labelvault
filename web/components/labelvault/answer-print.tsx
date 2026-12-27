@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleCheck, CircleX, Pencil, RotateCcw, ScanLine, Shuffle } from "lucide-react";
 
-// Public fixture. The demo uses the same version prefix and answer fields as /api/vault.
-// Neither the salt nor the campaign is taken from a real user's submission.
-const salt = "d40dc7f714537b5ff49887cc550cf8b4b5e3db79b5e747b5f69686ccf5f8371f";
-const expected = "4c63e2ba8710a0ed743d309f9d1d0bffa0c65581640c643fccb4a6a4bffc4338";
+// The illustration uses the same trimmed UTF-8 answer hash as the Devnet workspace.
+const expected = "14e9f4e33cfe528659fd19eb54f49e70abc9232c0439e52e8ecbc0a160f8285f";
 async function fingerprint(body: string) {
-  const draft = { kind: "answer", campaign: "11111111111111111111111111111111", taskIndex: 0, body };
-  const data = new TextEncoder().encode(`labelvault-v1:${salt}:${JSON.stringify(draft)}`);
+  const data = new TextEncoder().encode(body.trim());
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
   return Array.from(bytes, n => n.toString(16).padStart(2, "0")).join("");
 }

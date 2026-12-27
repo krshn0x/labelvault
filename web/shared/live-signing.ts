@@ -4,7 +4,6 @@ import {
   getSignatureFromTransaction,
   getTransactionDecoder,
   getTransactionEncoder,
-  partiallySignTransaction,
   type Address,
   type Signature,
   type TransactionMessageBytesBase64,
@@ -13,6 +12,7 @@ import { campaignTransaction, hex, toBase64, type Rpc } from "./chain";
 import type { Plan } from "./wallet-funding";
 
 export async function preview(rpc: Rpc, payer: Address, plan: Plan, version: 0 | 1) {
+  const created = Date.now();
   const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
   const tx = campaignTransaction(payer, plan.instructions, version, lifetime);
   const bytes = new Uint8Array(getTransactionEncoder().encode(tx));
@@ -32,13 +32,17 @@ export async function preview(rpc: Rpc, payer: Address, plan: Plan, version: 0 |
     value.fee ??
     (
       await rpc
-        .getFeeForMessage(toBase64(tx.messageBytes) as TransactionMessageBytesBase64, { commitment: "confirmed" })
+        .getFeeForMessage(toBase64(tx.messageBytes) as TransactionMessageBytesBase64, {
+          commitment: "confirmed",
+        })
         .send()
     ).value;
   if (fee == null) throw Error("Blockhash expired. Simulate again.");
   const debit =
-    value.preBalances?.length && value.postBalances?.length ? value.preBalances[0] - value.postBalances[0] : null;
-  return { plan, payer, tx, bytes, fee, debit, lifetime, units: value.unitsConsumed };
+    value.preBalances?.length && value.postBalances?.length
+      ? value.preBalances[0] - value.postBalances[0]
+      : null;
+  return { plan, payer, tx, bytes, fee, debit, lifetime, created, units: value.unitsConsumed };
 }
 export type Preview = Awaited<ReturnType<typeof preview>>;
 
@@ -47,17 +51,21 @@ export async function signAndSend(
   prepared: Preview,
   sign: (bytes: Uint8Array) => Promise<Uint8Array>,
   submitted: (signature: Signature) => void,
+  beforeSend?: () => Promise<void>,
 ) {
-  const { tx, payer, plan, bytes, lifetime } = prepared;
-  if ((await rpc.getBlockHeight({ commitment: "confirmed" }).send()) >= lifetime.lastValidBlockHeight - 10n)
-    throw Error("The preview has expired. Simulate again.");
+  const { tx, payer, bytes, lifetime } = prepared;
+  // Open Phantom from the click handler without waiting for a second RPC round trip.
+  if (Date.now() - prepared.created > 50000)
+    throw Error("The transaction preview expired. Preview the action again for a fresh blockhash.");
   const signed = getTransactionDecoder().decode(await sign(bytes.slice()));
   if (hex(signed.messageBytes) !== hex(tx.messageBytes) || !signed.signatures[payer])
     throw Error("The wallet changed the transaction or did not sign it. Nothing was sent.");
-  const complete = await partiallySignTransaction(
-    plan.actors.map((actor) => actor.keyPair),
-    { ...tx, signatures: { ...tx.signatures, [payer]: signed.signatures[payer] } },
-  );
+  const complete = { ...tx, signatures: { ...tx.signatures, [payer]: signed.signatures[payer] } };
+  await beforeSend?.();
+  if ((await rpc.getBlockHeight({ commitment: "confirmed" }).send()) >= lifetime.lastValidBlockHeight - 5n)
+    throw Error(
+      "The transaction expired while awaiting approval. Nothing was sent. Preview the action again.",
+    );
   assertIsFullySignedTransaction(complete);
   const wire = getBase64EncodedWireTransaction(complete);
   const signature = getSignatureFromTransaction(complete);

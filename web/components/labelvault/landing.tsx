@@ -7,11 +7,11 @@ import {
   ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, ClipboardCheck, Database,
   FileJson, Fingerprint, Layers3, LayoutDashboard, ListChecks, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, ZoomIn,
 } from "lucide-react";
-import { MAX_TASKS } from "@/shared/dataset";
+import Link from "next/link";
 import { campaignFunding } from "@/shared/funding";
-import { formatScaledUnits, type WorkspaceSeat } from "./types";
+import { formatScaledUnits } from "./types";
 
-type Enter = (seat: WorkspaceSeat, create?: boolean) => void;
+import { MAX_TASKS } from "@/shared/dataset";
 
 const roles = [
   {
@@ -19,7 +19,7 @@ const roles = [
     seat: "My campaigns",
     icon: Database,
     title: "Fund a dataset in one transaction.",
-    description: "Upload a CSV or JSONL file and set the reward per task. Check the full escrow deposit and fee breakdown before you sign.",
+    description: "Upload your CSV or JSONL, select an existing Devnet token and set the labeller reward. Check the full escrow deposit and fee breakdown before you sign.",
     detail: "Track submissions as they arrive, then export settled answers with their on-chain fingerprints.",
     action: "Create a campaign",
     screenshot: "funding",
@@ -32,7 +32,7 @@ const roles = [
     seat: "Campaigns",
     icon: Layers3,
     title: "Turn feedback into training data.",
-    description: "Browse funded tasks and ask the campaign owner to approve your trainer wallet. Choose a prompt, write your label, and explain the evidence behind it.",
+    description: "Open the campaign file and ask the owner to approve your labeller wallet. Choose a prompt, write your label, and explain the evidence behind it.",
     detail: "Sign your answer and follow the review. When the answer settles, your wallet receives the reward.",
     action: "Find tasks",
     screenshot: "labeling",
@@ -46,7 +46,7 @@ const roles = [
     icon: ClipboardCheck,
     title: "Review the work behind each label.",
     description: "Compare the prompt with the trainer’s answer. Approve or reject the work, rate it from 1 to 5, and leave a note explaining your judgment.",
-    detail: "Request reviewer access with your wallet. Once an admin approves you, the review queue shows eligible submissions from other trainers.",
+    detail: "An admin approves your reviewer wallet. Open the latest campaign file to verify each answer against its on-chain fingerprint.",
     action: "Open review desk",
     screenshot: "review",
     width: 1124,
@@ -57,12 +57,12 @@ const roles = [
 
 const questions = [
   ["What kinds of data can I label?", "LabelVault supports text prompts and written answers. You can ask trainers to classify a product review, route a support ticket to the right team, or compare two replies and explain which one better answers a question."],
-  ["Do I need a wallet to try LabelVault?", "The interactive workflow demo runs in your browser without a wallet. You can optionally connect Phantom to display your address. Demo actions use simulated TEST tokens and require no transactions."],
-  ["What can I upload?", "Add up to " + MAX_TASKS + " text prompts per campaign. Use a CSV column named prompt, a prompt field on each JSONL line, or paste one prompt per line. The import screen points out rows that need fixing."],
+  ["Do I need a wallet to try LabelVault?", "Yes. Open the 72-hour demo in Chrome and connect Phantom. Each participant signs their own transactions on Solana Devnet and needs Devnet SOL for fees and account rent."],
+  ["What can I upload?", "Add up to " + MAX_TASKS + " text prompts per campaign. Use a CSV column named prompt or a prompt field on each JSONL line."],
   ["What if the reviewers disagree?", "A third reviewer breaks the tie. Two matching votes decide whether the answer passes. Trainers cannot review their own submissions. The two approving reviewers earn fees after accepted work settles. Rejected work pays no fees and returns the task budget to its owner."],
   ["Can an owner reject an accepted answer?", "Yes. The owner can preview the answer and reject it with a reason before the window closes. The demo uses 72 hours from acceptance. After that, anyone can submit the settlement transaction for an eligible answer. The owner can then export the full answer."],
   ["What happens to unused funds?", "Closing stops new submissions and releases the budget for untouched tasks. The owner can withdraw released funds. Unreviewed submissions have a 72-hour deadline. After it passes, anyone can expire the submission and release its budget. Escrow continues to reserve accepted rewards and earned fees."],
-  ["What does Solana record?", "The program records campaign terms, votes, token transfers and fingerprints of the content. The app stores prompts, answers and notes off-chain. Each settled JSONL record includes the submission address and answer fingerprint so you can check it against the on-chain record."],
+  ["What does Solana record?", "The program records campaign terms, votes, token transfers and fingerprints of the content. Prompts and answers stay in this browser. Share the campaign file privately with other devices. Settled JSONL records include each answer’s fingerprint."],
 ];
 
 const demoShares = { trainerBps: 4000, reviewerBps: 3000, treasuryBps: 1500, buybackBps: 1500 };
@@ -82,20 +82,13 @@ const previewSections = [
 
 const exampleTasks = [
   ["The replacement arrived a day early and works perfectly.", "Settled"],
-  ["Easy to set up, but the battery barely lasts an hour.", "Settled"],
-  ["I ordered the black case and received the blue one.", "Settled"],
-  ["The fabric feels soft and the fit is just right.", "Settled"],
   ["The new update fixed my connection issues.", "Accepted"],
-  ["The box was damaged, but the headphones work.", "Accepted"],
   ["Shipping took two weeks longer than promised.", "Open"],
-  ["This is my third order from this store.", "Open"],
-  ["The guide was clear and easy to follow.", "Open"],
-  ["It stopped charging after three days.", "Open"],
 ] as const;
 const tasks = exampleTasks.map(([prompt, status], i) => ({
   id: String(i + 1).padStart(2, "0"), prompt, status,
 }));
-const sample = campaignFunding(unit, tasks.length, demoShares);
+const sample = campaignFunding(2n * unit, tasks.length, demoShares);
 const submitted = tasks.filter(({ status }) => status !== "Open");
 const settled = submitted.filter(({ status }) => status === "Settled");
 
@@ -196,7 +189,7 @@ function CampaignPreview() {
               <span className="lv-preview-funded"><i /> Funded</span>
             </div>
             <dl className="lv-preview-stats">
-              <div><dt><LockKeyhole size={14} /> Initial deposit</dt><dd>{tokens(sample.totalDeposit)} <small>TEST</small></dd></div>
+              <div><dt><LockKeyhole size={14} /> Initial deposit</dt><dd>{tokens(sample.totalDeposit)} <small>tokens</small></dd></div>
               <div><dt><ListChecks size={15} /> Submitted</dt><dd>{submitted.length} <small>/ {sample.taskCount}</small></dd></div>
               <div><dt><CircleCheck size={14} /> Settled</dt><dd>{settled.length} <small>/ {sample.taskCount}</small></dd></div>
             </dl>
@@ -210,7 +203,7 @@ function CampaignPreview() {
                   ["Trainer reward", sample.trainerReward], ["Reviewer reserve", sample.reviewFee * 3n],
                   ["Treasury", sample.treasuryShare], ["Buyback", sample.buybackShare],
                 ] as const).map(([label, amount]) => <div className="lv-example-row" key={label}>
-                  <dt>{label}</dt><dd>{tokens(amount)} TEST</dd>
+                  <dt>{label}</dt><dd>{tokens(amount)} tokens</dd>
                 </div>)}</dl>
               </> : <>
                 <h3>{section === "Overview" ? "Recent submissions" : section === "Reviews" ? "Review results" : "All tasks"}</h3>
@@ -229,7 +222,7 @@ function CampaignPreview() {
       <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState("open")} />
     </div>
     <figcaption className="lv-demo-label">
-      <span>Demo example</span>
+      <span>72-hour campaign preview</span>
       <button onClick={() => setAlaska(!alaska)} title={alaska ? "Switch to New Zealand" : "Switch to Alaska"}>
         <Mountain size={15} />{alaska ? "Denali, Alaska" : "Aoraki, New Zealand"}<ChevronDown size={13} />
       </button>
@@ -280,7 +273,7 @@ function About() {
   </section>;
 }
 
-function ProductTour({ onEnter }: { onEnter: Enter }) {
+function ProductTour() {
   return <section id="workflow" className="lv-home-section" aria-label="Workspace screenshots">
     {roles.map(({ id, seat, title, description, detail, icon: Icon, action, screenshot, alt, width, height }) => (
       <article className="lv-tour lv-home-section" key={id} id={id} aria-labelledby={id + "-title"}>
@@ -289,9 +282,9 @@ function ProductTour({ onEnter }: { onEnter: Enter }) {
           <h2 id={id + "-title"}>{title}</h2>
           <p className="lv-lead">{description}</p>
           <p className="lv-lead">{detail}</p>
-          <button className="button primary" onClick={() => onEnter(seat, seat === "My campaigns")}>
+          <Link className="button primary" href="/wallet">
             {action} <ArrowRight size={16} />
-          </button>
+          </Link>
         </div>
         <a className="lv-screen" href={`/tour/${screenshot}.png`} target="_blank" rel="noreferrer"
           aria-label={`Open full-size screenshot for ${id} in a new tab`}>
@@ -306,9 +299,9 @@ function ProductTour({ onEnter }: { onEnter: Enter }) {
   </section>;
 }
 
-function Pricing({ onEnter }: { onEnter: Enter }) {
+function Pricing() {
   const [count, setCount] = useState(sample.taskCount);
-  const [reward, setReward] = useState(1);
+  const reward = 2;
   const quote = campaignFunding(BigInt(reward * Number(unit)), count, demoShares);
   const allocations = [
     ["Trainer reward", demoShares.trainerBps, quote.trainerReward],
@@ -320,43 +313,39 @@ function Pricing({ onEnter }: { onEnter: Enter }) {
     <div>
       <span className="lv-overline"><LockKeyhole size={15} /> Escrow calculator</span>
       <h2 id="price-title">Plan your budget.</h2>
-      <p className="lv-lead">Choose a task count and reward to estimate the deposit using the demo’s TEST tokens.</p>
+      <p className="lv-lead">Estimate the escrow deposit for a reward of 2 tokens per settled task. Choose the actual token and reward when you fund the campaign.</p>
       <div className="lv-slider">
         <label htmlFor="task-count">Number of tasks <strong>{count}</strong></label>
         <input id="task-count" type="range" min={1} max={MAX_TASKS} value={count} onChange={e => setCount(e.target.valueAsNumber)} />
         <div><span>1</span><span>{MAX_TASKS}</span></div>
       </div>
-      <fieldset>
-        <legend>Trainer reward per settled task</legend>
-        <div className="lv-rewards">{[0.5, 1, 2, 5].map(value => <button key={value} onClick={() => setReward(value)} aria-pressed={value === reward}>{value.toFixed(2)} TEST</button>)}</div>
-      </fieldset>
     </div>
     <div className="lv-estimate">
       <div aria-live="polite" aria-atomic="true">
         <span>Estimated deposit</span>
-        <strong>{tokens(quote.totalDeposit)} <small>TEST</small></strong>
-        <p>{count} {count === 1 ? "task" : "tasks"} × {tokens(quote.pricePerTask)} TEST per task</p>
+        <strong>{tokens(quote.totalDeposit)} <small>tokens</small></strong>
+        <p>{count} {count === 1 ? "task" : "tasks"} × {tokens(quote.pricePerTask)} tokens per task</p>
       </div>
       <div className="lv-split" aria-hidden="true">{allocations.map(([name, bps]) => <i key={name} style={{ flex: bps }} />)}</div>
       <dl className="lv-receipt">
-        {allocations.map(([name, bps, amount]) => <div key={name}><dt>{name} <span>{bps / 100}%</span></dt><dd>{tokens(amount)} TEST</dd></div>)}
+        {allocations.map(([name, bps, amount]) => <div key={name}><dt>{name} <span>{bps / 100}%</span></dt><dd>{tokens(amount)} tokens</dd></div>)}
       </dl>
-      <p>After settlement, each approving reviewer can claim {tokens(quote.reviewFee)} TEST. The owner can withdraw the remaining {tokens(quote.reviewFee)} TEST from the reviewer reserve per task.</p>
-      <button className="text-button" onClick={() => onEnter("My campaigns", true)}>Start a new campaign <ArrowUpRight size={16} /></button>
+      <p>After settlement, each approving reviewer can claim {tokens(quote.reviewFee)} tokens. The owner can withdraw the remaining {tokens(quote.reviewFee)} tokens from the reviewer reserve per task.</p>
+      <Link className="text-button" href="/wallet">Start a new campaign <ArrowUpRight size={16} /></Link>
     </div>
   </section>;
 }
 
-export function Landing({ onEnter }: { onEnter: Enter }) {
+export function Landing() {
   return <>
     <section className="lv-hero">
       <div className="lv-hero-intro">
         <div className="lv-hero-copy">
           <h1>Data labeling, <em>paid on Solana.</em></h1>
-          <p>Fund AI labeling tasks in escrow. Reviewers check each answer. You can verify its fingerprint on Solana.</p>
+          <p>Connect Phantom to fund, label and review tasks on Solana Devnet. Two approvals start a 72-hour owner veto window.</p>
           <div className="actions lv-hero-actions">
-            <button className="button primary" onClick={() => onEnter("My campaigns", true)}>Create demo campaign <ArrowUpRight size={17} /></button>
-            <button className="button outline" onClick={() => onEnter("Campaigns")}>Find tasks <ArrowRight size={16} /></button>
+            <Link className="button primary" href="/wallet">Open 72-hour demo <ArrowUpRight size={17} /></Link>
+            <a className="button outline" href="#workflow">How it works <ArrowRight size={16} /></a>
           </div>
         </div>
         <AnswerPrint review={tasks[0].prompt} />
@@ -365,8 +354,8 @@ export function Landing({ onEnter }: { onEnter: Enter }) {
     </section>
     <CampaignFacts />
     <About />
-    <ProductTour onEnter={onEnter} />
-    <Pricing onEnter={onEnter} />
+    <ProductTour />
+    <Pricing />
     <section className="lv-faq lv-home-section" id="faq" aria-labelledby="faq-title">
       <div><span className="lv-overline"><MessageSquareText size={15} /> FAQ</span><h2 id="faq-title">Before you start</h2></div>
       <div>{questions.map(([question, answer]) => <details key={question}>
@@ -376,8 +365,8 @@ export function Landing({ onEnter }: { onEnter: Enter }) {
     <section className="lv-home-end" aria-label="Get started">
       <h2>Ready to label your first dataset?</h2>
       <div className="actions">
-        <button className="button primary" onClick={() => onEnter("My campaigns", true)}>Create a campaign <ArrowRight size={16} /></button>
-        <button className="button outline" onClick={() => onEnter("Campaigns")}>Find tasks</button>
+        <Link className="button primary" href="/wallet">Create a campaign <ArrowRight size={16} /></Link>
+
       </div>
     </section>
   </>;

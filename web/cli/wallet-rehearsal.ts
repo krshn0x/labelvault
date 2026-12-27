@@ -7,12 +7,19 @@ import {
   partiallySignTransaction,
   type KeyPairSigner,
 } from "@solana/kit";
-import { fetchToken } from "@solana-program/token";
-import { ata, rpcFor } from "../shared/chain";
-import { initialize, unit, type Plan } from "../shared/wallet-funding";
+import {
+  fetchToken,
+  getMintSize,
+  getInitializeMint2Instruction,
+  getMintToInstruction,
+  TOKEN_PROGRAM_ADDRESS,
+} from "@solana-program/token";
+import { getCreateAccountInstruction } from "@solana-program/system";
+import { ata, rpcFor, ensureAta } from "../shared/chain";
+import { initialize, fundingAssets, type Plan } from "../shared/wallet-funding";
 import { signAndSend, preview, confirm } from "../shared/live-signing";
 import { propose, readRoles, dataset, type Dataset, type Request } from "../shared/wallet-roles";
-import { localTestPayer } from "./fixture";
+import { localTestPayer, send } from "./fixture";
 const url = "http://127.0.0.1:18939";
 if (process.env.LABELVAULT_KEYPAIR)
   throw Error("Unset LABELVAULT_KEYPAIR. This rehearsal only uses disposable keys.");
@@ -57,8 +64,41 @@ async function act(w: KeyPairSigner, request: Request, i = 0) {
 const work = async (w: KeyPairSigner, i = 0) => (await readRoles(rpc, w.address, data, i)).work!;
 const review = { kind: "review", text: "Verified the categorization", rating: 5, approve: true } as const;
 const answer = { kind: "answer", text: "Billing" } as const;
-await sign(admin, await initialize(admin.address, 259200n));
-await act(owner, { kind: "fund", prompts: ["Charged twice", "Order missing", "Wrong size"] });
+await sign(admin, await initialize(admin.address));
+// Seed a balance on the isolated validator before opening the application workflow.
+const unit = 1_000_000n;
+const mintSigner = await generateKeyPairSigner(),
+  mint = mintSigner.address;
+const size = BigInt(getMintSize()),
+  rent = await rpc.getMinimumBalanceForRentExemption(size).send();
+const source = await ata(owner.address, mint);
+await send(rpc, admin, "Fund fixture wallet", [
+  getCreateAccountInstruction({
+    payer: admin,
+    newAccount: mintSigner,
+    lamports: rent,
+    space: size,
+    programAddress: TOKEN_PROGRAM_ADDRESS,
+  }),
+  getInitializeMint2Instruction({ mint, decimals: 6, mintAuthority: admin.address, freezeAuthority: null }),
+  await ensureAta(admin, owner.address, mint),
+  getMintToInstruction({ mint, token: source, mintAuthority: admin, amount: 16n * unit }),
+]);
+const [asset] = await fundingAssets(rpc, owner.address);
+assert.equal(asset.balance, 16n * unit);
+const fund = {
+  kind: "fund",
+  name: "Support",
+  asset,
+  reward: "2",
+  prompts: ["Charged twice", "Order missing", "Wrong size"],
+} as const;
+const funding = { ...fund, prompts: [...fund.prompts] };
+await assert.rejects(planFor(owner, { ...funding, reward: "3" }), /Insufficient/);
+await assert.rejects(planFor(trainer, funding), /account changed/);
+await act(owner, funding);
+assert.equal((await fetchToken(rpc, source, { commitment: "confirmed" })).data.amount, unit);
+
 const approve = { kind: "trainer", target: trainer.address, revoke: false } as const;
 await assert.rejects(planFor(admin, approve), /eligible/);
 await assert.rejects(planFor(trainer, answer), /eligible/);
@@ -73,9 +113,12 @@ await assert.rejects(planFor(trainer, answer), /eligible/);
 for (const w of [trainer, owner, r1, r2, r3]) {
   const access = { kind: "reviewer", target: w.address, revoke: false } as const;
   await assert.rejects(planFor(owner, access), /eligible|different/);
-  if (w === owner) await sign(admin, (await propose(rpc, admin.address, access)).plan);
+  if (w === owner || w === trainer) await assert.rejects(planFor(admin, access), /different/);
   else await act(admin, access);
 }
+await assert.rejects(planFor(owner, { ...approve, target: r1.address }), /different/);
+await assert.rejects(planFor(r1, funding), /separate/);
+await assert.rejects(planFor(owner, { ...approve, target: owner.address }), /different/);
 for (const w of [owner, trainer]) await assert.rejects(planFor(w, review), /eligible/);
 assert(data);
 const forged = { ...data, answers: ["altered", "Delivery", ""] };
@@ -106,7 +149,7 @@ for (const [addr, amount] of [
   [r1.address, unit / 2n],
   [r3.address, unit / 2n],
   [trainer.address, 2n * unit],
-  [owner.address, 10500000n],
+  [owner.address, 11500000n],
   [admin.address, 1500000n],
   [data.campaign, 0n],
 ] as const) {

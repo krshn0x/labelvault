@@ -111,6 +111,20 @@ export function chain(rpc: Rpc, commitment: "finalized" | "confirmed" = "finaliz
     if (data && (data.submission !== submission || data.reviewer !== reviewer)) throw new Error("Invalid review PDA");
     return data;
   },
+  async hasReview(submissions: Address[], reviewer: Address) {
+    for(let offset=0;offset<submissions.length;offset+=100) {
+      const group=submissions.slice(offset,offset+100);
+      const keys=await Promise.all(group.map(s=>reviewPda(s,reviewer)));
+      const {value}=await rpc.getMultipleAccounts(keys, options).send();
+      for(const [i,item] of value.entries()){
+        const data=decodeAccount(item,getReviewSize(),REVIEW_DISCRIMINATOR,getReviewDecoder());
+        if(!data)continue;
+        if(data.submission!==group[i]||data.reviewer!==reviewer)throw Error("Invalid review PDA");
+        return true;
+      }
+    }
+    return false;
+  },
   async firstUnreviewed(submissions: Address[], reviewer: Address) {
     for (let offset = 0; offset < submissions.length; offset += 100) {
       const group = submissions.slice(offset, offset + 100);

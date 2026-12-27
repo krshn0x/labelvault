@@ -13,22 +13,39 @@ import {
 } from "@/components/labelvault/types";
 import { DEVNET_CHAIN, DEVNET_RPC, hex, rpcFor } from "@/shared/chain";
 import { SubmissionStatus as Status } from "@/shared/generated";
-import { parseDataset } from "@/shared/dataset";
+import { FundCampaign } from "@/components/labelvault/fund-campaign";
 import { verifyDevnetRpc } from "@/shared/network";
-import { sol, units } from "@/shared/wallet-funding";
+import { authority, sol, units } from "@/shared/wallet-funding";
 import { preview, signAndSend, confirm, type Preview } from "@/shared/live-signing";
 import { dataset, propose, readRoles, type Roles, type Dataset, type Request } from "@/shared/wallet-roles";
 import "./wallet.css";
 
 const rpc = rpcFor(DEVNET_RPC);
 const prefix = "labelvault:wallet:v1:";
-const sample = [
-  "My order arrived, but I was charged twice.",
-  "Tracking says delivered, but my parcel is missing.",
-  "These shoes are too small. Can I send them back?",
-].map((q) => "Route to Billing, Delivery or Returns and explain why. " + q);
-const errorText = (e: unknown) =>
-  e instanceof Error ? e.message : "The request was cancelled. Please retry.";
+function errorText(e: unknown) {
+  const code = e && typeof e === "object" && "code" in e ? e.code : undefined;
+  if (code === 4001) return "Request declined in Phantom. You can try again.";
+  if (code === -32002)
+    return "Phantom already has a request open. Check the extension in your browser toolbar.";
+  const message = e instanceof Error ? e.message : "The wallet request was cancelled. Please retry.";
+  if (/429|too many requests/i.test(message))
+    return "Devnet is rate limiting requests. Wait a minute, then refresh permissions.";
+  if (/failed to fetch|networkerror|timed out/i.test(message))
+    return "Could not reach Solana Devnet. Check your network and refresh permissions before retrying.";
+  return message;
+}
+function remaining(deadline: bigint, now: number) {
+  const seconds = Math.max(0, Number(deadline) - now);
+  if (!seconds) return "Window closed";
+  return (
+    Math.floor(seconds / 3600) +
+    "h " +
+    Math.floor((seconds % 3600) / 60) +
+    "m " +
+    (seconds % 60) +
+    "s remaining"
+  );
+}
 function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
   const a = document.createElement("a");
@@ -77,12 +94,16 @@ export default function WalletPage() {
     setMessage(account ? "" : "Select a Solana account in Phantom and reconnect.");
   }
   useEffect(() => {
-    const provider = phantom();
-    if (!provider || !active(provider.accounts)) return;
-    const id = window.setTimeout(() => {
-      if (!attempt.current) select(provider, provider.accounts);
-    }, 0);
-    return () => clearTimeout(id);
+    function restore() {
+      const p = phantom();
+      if (!attempt.current && p && active(p.accounts)) select(p, p.accounts);
+    }
+    const id = window.setTimeout(restore, 0);
+    const stop = getWallets().on("register", restore);
+    return () => {
+      clearTimeout(id);
+      stop();
+    };
   }, []);
   const provider = wallet?.provider;
   useEffect(() => {
@@ -131,8 +152,8 @@ export default function WalletPage() {
     <div className="wv">
       <header className="header">
         <div className="header-inner">
-          <Link href="/?view=work" className="text-button">
-            <ArrowLeft size={16} /> Local demo
+          <Link href="/" className="text-button">
+            <ArrowLeft size={16} /> LabelVault
           </Link>
           <div className="header-controls">
             <span className="network">
@@ -151,7 +172,7 @@ export default function WalletPage() {
         <div className="line">
           <div>
             <p className="eyebrow">LABELVAULT / SOLANA DEVNET</p>
-            <h1>Wallet workspace</h1>
+            <h1>72-hour demo</h1>
           </div>
           {wallet && (
             <div className="actions">
@@ -172,8 +193,8 @@ export default function WalletPage() {
             </div>
             <h2>Connect your participant account</h2>
             <p>
-              Choose an account in Phantom. LabelVault checks its on-chain permissions before showing
-              labelling, review or campaign controls.
+              Connect the organization, labeller or reviewer wallet. LabelVault checks its permissions on
+              Solana Devnet.
             </p>
             <p className="muted">
               Each participant signs their own actions and needs Devnet SOL for fees and account rent.
@@ -213,10 +234,12 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
   const [busy, setBusy] = useState("Checking permissions…");
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
-  const [prepared, setPrepared] = useState<{ p: Preview; save?: Dataset }>();
+  const [confirmed, setConfirmed] = useState(false);
+  const feedback = useRef<HTMLDivElement>(null);
+  const [prepared, setPrepared] = useState<{ p: Preview; save?: Dataset; request: Request }>();
   const [revision, refresh] = useState(0);
   const [now, setNow] = useState(0);
-  const [prompts, setPrompts] = useState(sample);
+
   const alive = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const work = state?.work;
@@ -271,6 +294,10 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
     };
   }, [actor, data, index, revision]);
   useEffect(() => {
+    if (error || busy === "Waiting for Phantom…" || busy === "Confirming on Devnet…")
+      feedback.current?.scrollIntoView({ block: "nearest" });
+  }, [error, busy]);
+  useEffect(() => {
     if (prepared) dialog.current?.showModal();
     else dialog.current?.close();
   }, [prepared]);
@@ -316,19 +343,9 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
       setBusy("");
     }
   }
-  async function openFile(file: File, importCampaign = false) {
-    if (file.size > 450000) throw Error("Choose a file under 450 KB.");
+  async function openFile(file: File) {
+    if (file.size > 12_100_000) throw Error("Select a campaign JSON under 12 MB.");
     const text = await file.text();
-    if (!importCampaign) {
-      const items = parseDataset({
-        format: file.name.toLowerCase().endsWith(".csv") ? "csv" : "jsonl",
-        text,
-      });
-      if (!items.length || items.length > 3 || items.some((v) => v.length > 2000))
-        throw Error("Choose 1–3 prompts, each under 2,001 characters.");
-      setPrompts(items);
-      return;
-    }
     const next = dataset(JSON.parse(text));
     await verifyDevnetRpc(rpc);
     const prev = localStorage.getItem(prefix + next.campaign);
@@ -352,15 +369,15 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
       const { plan, save } = await propose(rpc, actor, request, data, index);
       const p = await preview(rpc, actor, plan, 0);
       assertActive();
-      setPrepared({ p, save });
+      setPrepared({ p, save, request });
     });
   }
   async function sign() {
     if (!prepared || !signing) return;
     const { p, save } = prepared;
     setReceipt("");
+    setConfirmed(false);
     setPrepared(undefined);
-    await verifyDevnetRpc(rpc);
     assertActive();
     const sig = await signAndSend(
       rpc,
@@ -384,9 +401,14 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
         setReceipt(signature);
         setBusy("Confirming on Devnet…");
       },
+      async () => {
+        await verifyDevnetRpc(rpc);
+        assertActive();
+      },
     );
     await confirm(rpc, sig);
     if (!alive.current) return;
+    setConfirmed(true);
     if (save) {
       localStorage.setItem(prefix + "current", save.campaign);
     }
@@ -399,6 +421,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
     state?.reviewer && "Reviewer",
   ].filter(Boolean);
   const disabled = !!busy || !!prepared;
+  const previewStale = !!prepared && now * 1000 - prepared.p.created > 48000;
   const sub = work?.sub,
     answer = work?.answers[index],
     expired = !!sub && now >= Number(sub.windowEnd);
@@ -441,46 +464,84 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
           </button>
         </div>
         <p className="muted">
-          Switch accounts in Phantom to change roles. If Phantom disconnects, reconnect the selected account.
-          Each signer pays their own Devnet SOL fees and rent.
+          The connected wallet determines access. Use separate Solana addresses for the organization, labeller
+          and each reviewer. Each signer needs Devnet SOL for fees and rent.
         </p>
-        {busy && <p role="status">{busy}</p>}
-        {error && (
-          <p role="alert" className="notice error">
-            {error}
-          </p>
-        )}
-        {receipt && (
-          <div className="notice">Last transaction · check confirmation {explorer(receipt, true)}</div>
-        )}
+        <div className="wv-feedback" ref={feedback}>
+          {busy && (
+            <p className="notice" role="status">
+              {busy}
+              {busy === "Waiting for Phantom…" &&
+                " Open the Phantom extension in Chrome if its window is hidden."}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="notice error">
+              {error}
+            </p>
+          )}
+          {receipt && (
+            <div className="notice" role="status">
+              {confirmed ? "Confirmed on Devnet" : "Check transaction status before retrying"}{" "}
+              {explorer(receipt, true)}
+            </div>
+          )}
+        </div>
         {!supported && (
           <p className="notice error">
             Enable Solana Devnet and transaction signing in Phantom before continuing.
           </p>
         )}
         {state && !state.cfg && (
-          <div className="notice">
-            {state.setup
-              ? "Protocol setup is required once. The 72-hour owner window is permanent. This wallet will be admin, treasury and buyback recipient."
-              : "Waiting for the upgrade authority to initialize LabelVault on Devnet. Refresh after setup."}
-          </div>
-        )}
-        {state?.setup && (
-          <div>
-            <button
-              className="button primary"
-              disabled={disabled || !supported}
-              onClick={() => simulate({ kind: "setup" })}
-            >
-              Preview 72-hour setup
-            </button>
-          </div>
+          <section className="wv-setup stack">
+            <p className="eyebrow">STEP 1 OF 3 · ONE-TIME SETUP</p>
+            <h2>Activate the 72-hour workflow</h2>
+            <p>
+              Campaign funding unlocks after the setup transaction confirms. The owner has 72 hours to veto an
+              accepted answer. This setting applies to all campaigns and cannot be changed.
+            </p>
+            <div className="line">
+              <span>Setup authority</span>
+              {explorer(authority)}
+            </div>
+            {state.setup ? (
+              <>
+                <p className="muted">
+                  This wallet becomes the admin and receives treasury and buyback shares. Preview the fee,
+                  then choose <strong>Sign in Phantom</strong> and confirm in the extension. Connecting alone
+                  does not activate the program.
+                </p>
+                <div>
+                  <button
+                    className="button primary"
+                    disabled={disabled || !supported}
+                    onClick={() => simulate({ kind: "setup" })}
+                  >
+                    Preview 72-hour setup
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="notice">
+                Switch to the setup authority in Phantom, or ask the administrator to complete setup. Once
+                confirmed, refresh permissions.
+              </p>
+            )}
+            <ol className="wv-steps">
+              <li>
+                <strong>2 · Fund a campaign</strong>Upload a dataset, select a funded token account and review
+                the escrow deposit in Phantom.
+              </li>
+              <li>
+                <strong>3 · Approve participants</strong>Approve the labeller and two reviewer wallets. Switch
+                accounts to sign each action.
+              </li>
+            </ol>
+          </section>
         )}
         {state?.cfg && (
           <div className="line">
-            <span className="muted">
-              Review up to 72h · Owner veto {Number(state.cfg.approvalWindowSecs) / 3600}h
-            </span>
+            <span className="muted">Active · 72h review · 72h owner veto</span>
             <span className="actions">Admin {explorer(state.cfg.admin)}</span>
           </div>
         )}
@@ -490,7 +551,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
           <div className="panel form stack">
             <div className="line">
               <h2>Campaign files</h2>
-              {data && (
+              {data && !state?.reviewer && !work?.trainer && (
                 <button className="text-button" onClick={() => select()}>
                   New campaign
                 </button>
@@ -516,7 +577,9 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                     }
                   }}
                 >
-                  <option value="">New campaign</option>
+                  <option value="" disabled={state?.reviewer || work?.trainer}>
+                    Select a campaign
+                  </option>
                   {saved.map((id) => (
                     <option key={id} value={id}>
                       {shortAddress(id, 9, 8)}
@@ -532,7 +595,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = "";
-                    if (f) void execute("Checking file…", () => openFile(f, true));
+                    if (f) void execute("Checking file…", () => openFile(f));
                   }}
                 />
               </label>
@@ -559,37 +622,15 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
           </div>
           {state && (
             <fieldset disabled={!supported} className="stack">
-              {state.cfg && !data && (
-                <section className="panel form stack">
-                  <h2>Fund a campaign</h2>
-                  <p>
-                    Use the three support tickets or choose 1–3 prompts. Each task rewards 2 TEST. Funding
-                    issues a fresh six-decimal Devnet token and deposits {prompts.length * 5} TEST into
-                    escrow. Your existing TEST balance stays untouched.
-                  </p>
-                  <label>
-                    Dataset · CSV or JSONL with a prompt field
-                    <input
-                      type="file"
-                      accept=".csv,.jsonl"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f) void execute("Reading dataset…", () => openFile(f));
-                      }}
-                    />
-                  </label>
-                  {prompts.map((p, i) => (
-                    <p key={i} className="muted">
-                      {i + 1}. {p}
-                    </p>
-                  ))}
-                  <button className="button primary" onClick={() => simulate({ kind: "fund", prompts })}>
-                    Preview funding · {prompts.length * 5} TEST
-                  </button>
-                </section>
+              {state.reviewer && !data && (
+                <p className="notice">
+                  Open the latest campaign file from the labeller to review submitted answers.
+                </p>
               )}
-              {(state.admin || work?.owner) && (
+              {state.cfg && !data && !state.reviewer && (
+                <FundCampaign actor={actor} rpc={rpc} onReview={simulate} />
+              )}
+              {work && (state.admin || work.owner) && (
                 <div className="wv-pair">
                   {work?.owner && <Access kind="trainer" simulate={simulate} />}
                   {state.admin && <Access kind="reviewer" simulate={simulate} />}
@@ -598,10 +639,16 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
               {data && work && (
                 <section className="panel stack form" key={work.key + index}>
                   <div className="line">
-                    <h2>Campaign tasks</h2>
+                    <h2>{data.name}</h2>
                     <span className="actions">Owner {explorer(work.campaign.owner)}</span>
                   </div>
-                  <div className="actions">
+                  <div className="line">
+                    <span className="actions">Token mint {explorer(work.campaign.mint)}</span>
+                    <span className="muted">
+                      {work.campaign.submittedCount} of {work.campaign.taskCount} tasks submitted
+                    </span>
+                  </div>
+                  <div className="actions wv-tasks">
                     {data.prompts.map((_, i) => (
                       <button
                         className={i === index ? "button primary" : "button outline"}
@@ -613,7 +660,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                     ))}
                   </div>
                   <p className="eyebrow">
-                    {status} · {units(work.campaign.reward)} labeller reward
+                    {status} · {units(work.campaign.reward, work.decimals)} labeller reward
                   </p>
                   <h3>{data.prompts[index]}</h3>
                   {!sub && work.open && !work.canSubmit && (
@@ -631,7 +678,19 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                         </span>
                       </div>
                       <p className="muted">Answer fingerprint · {hex(sub.answerHash)}</p>
-                      {answer ? (
+                      {work.owner && sub.status === Status.Accepted && answer ? (
+                        <p className="notice">
+                          Answer preview ·{" "}
+                          {answer.slice(0, Math.max(1, Math.min(180, Math.floor(answer.length / 3))))}…
+                        </p>
+                      ) : sub.trainer !== actor &&
+                        !state.reviewer &&
+                        !(work.owner && sub.status === Status.Settled) ? (
+                        <p className="muted">
+                          The full answer is visible to the author, authorized reviewers and the owner after
+                          settlement.
+                        </p>
+                      ) : answer ? (
                         <p className="notice">
                           <CheckCircle2 size={16} /> {answer}
                         </p>
@@ -643,7 +702,8 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                       {(sub.status === Status.Accepted || sub.status === Status.AwaitingReview) && (
                         <p>
                           {sub.status === Status.Accepted ? "Owner veto" : "Review"} deadline ·{" "}
-                          {new Date(Number(sub.windowEnd) * 1000).toLocaleString()}
+                          {new Date(Number(sub.windowEnd) * 1000).toLocaleString()} ·{" "}
+                          <strong>{remaining(sub.windowEnd, now)}</strong>
                         </p>
                       )}
                       {work.review && (
@@ -691,7 +751,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                         ))}
                       {work.canClaim && (
                         <button className="button primary" onClick={() => simulate({ kind: "claim" })}>
-                          Preview claim · {units(work.campaign.reviewFee)}
+                          Preview claim · {units(work.campaign.reviewFee, work.decimals)}
                         </button>
                       )}
                     </>
@@ -705,7 +765,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                       )}
                       {work.campaign.released > 0n && (
                         <button className="button outline" onClick={() => simulate({ kind: "withdraw" })}>
-                          Withdraw {units(work.campaign.released)}
+                          Withdraw {units(work.campaign.released, work.decimals)}
                         </button>
                       )}
                       {work.open && (
@@ -741,6 +801,9 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                 ? "Rent not estimated"
                 : "Net wallet debit including rent " + sol(prepared.p.debit)}
             </p>
+            <p className="muted">
+              This preview has not submitted anything. Sign and confirm in Phantom to continue.
+            </p>
             <div className="actions">
               <button className="button outline" onClick={() => setPrepared(undefined)}>
                 Cancel
@@ -748,9 +811,20 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
               <button
                 className="button primary"
                 disabled={!!busy}
-                onClick={() => void execute("Waiting for Phantom…", sign)}
+                onClick={() => {
+                  if (previewStale) {
+                    setPrepared(undefined);
+                    simulate(prepared.request);
+                    return;
+                  }
+                  void execute("Waiting for Phantom…", sign);
+                }}
               >
-                Sign in Phantom
+                {previewStale
+                  ? "Refresh expired preview"
+                  : prepared.request.kind === "fund"
+                    ? "Fund campaign in Phantom"
+                    : "Sign in Phantom"}
               </button>
             </div>
           </section>
@@ -763,7 +837,7 @@ function Access({ kind, simulate }: { kind: "trainer" | "reviewer"; simulate: (r
   const [target, setTarget] = useState("");
   return (
     <section className="panel form stack">
-      <h2>{kind === "trainer" ? "Labeller access" : "Reviewer access"}</h2>
+      <h2>{kind === "trainer" ? "Authorize labeller" : "Authorize reviewers"}</h2>
       <p className="muted">
         {kind === "trainer" ? "Organization · this campaign only" : "Admin · all campaigns"}
       </p>

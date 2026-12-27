@@ -4,7 +4,6 @@ export type Provider = ReturnType<ReturnType<typeof getWallets>["get"]>[number];
 export type Account = Provider["accounts"][number];
 export type WalletConnection = { provider: Provider; account: Account };
 
-export type WorkspaceSeat = "Campaigns" | "My campaigns" | "Review desk" | "Administration";
 
 export const shortAddress = (text: string, head = 5, tail = 5) =>
   text.length <= head + tail + 1 ? text : `${text.slice(0, head)}…${text.slice(-tail)}`;

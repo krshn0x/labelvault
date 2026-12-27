@@ -2,9 +2,9 @@
 
 LabelVault is a Solana escrow program and web app for human-reviewed AI training data. An organization funds a batch of text prompts up front. Approved trainers submit labels, reviewers judge each answer, and the organization downloads the settled results as JSONL.
 
-A trainer can see that the campaign is funded before taking a task. The owner can inspect a preview and challenge an accepted answer before payment. After settlement, each exported label carries the address and fingerprint of its on-chain submission.
+A trainer can see that the campaign is funded before taking a task. The owner can inspect a preview and challenge an accepted answer before payment. After settlement, each exported label carries the campaign address, task index and on-chain answer fingerprint.
 
-**[Interactive workflow demo](https://labelvault-five.vercel.app/)** · Simulated TEST balances, optional Phantom connection, and browser-local data. No hosted database required.
+**[Open the 72-hour Devnet workspace](https://labelvault-five.vercel.app/wallet)** · Use distinct Phantom addresses for the organization, labeller and reviewers. The [wallet guide](web/WALLET-WORKSPACE.md) covers setup, signatures and campaign file exchange.
 
 **Solana Devnet** · [Program on Explorer](https://explorer.solana.com/address/5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn?cluster=devnet) · [Finalized upgrade](https://explorer.solana.com/tx/2duNbhs6obtQZTXBcJ3xXvJbf6NgzVAdW2P6ZzP3m9K5F97tn8834NFtqxkdoHTApH2y58RZE8hEd7Z98fXBzYny?cluster=devnet) · [Test results](#test-results)
 
@@ -24,11 +24,11 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by the development server and select **Open demo**. Use the Organization, Trainer and independent Reviewer roles to simulate funding, labeling, majority review, the owner approval window, settlement and JSONL export. Connect Phantom optionally to display your wallet address. A real on-chain rehearsal is available separately using the [offline validator instructions](docs/testing.md).
+Open the development server and select **Open 72-hour demo**. Connect Phantom with Solana Devnet enabled. The authority must complete one-time setup before funding. The owner and each participant sign their own actions. See [offline validator testing](docs/testing.md) for automated checks.
 
 ## Campaign walkthrough
 
-The [demo campaign](web/cli/seed-workflow.ts) asks trainers to classify the sentiment of ten short reviews. It exercises two different outcomes in the same escrow account.
+The following two prompts illustrate two different outcomes in one campaign.
 
 | Task | Trainer's label | Review | Result |
 | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ prompt
 "Classify the sentiment and explain why. The service was slow, but the food was excellent."
 ```
 
-The owner selects a classic SPL token mint with no freeze authority and sets the trainer reward. The app quotes the entire deposit in token base units. When the owner signs, the program creates the campaign and transfers the budget into its escrow in one transaction. The owner then approves trainers for that campaign.
+The owner selects an existing funded classic SPL token account with no mint freeze authority, sets the labeller reward and reviews the exact deposit. After the owner confirms in Phantom, the program creates the campaign and transfers the budget into escrow in one transaction. The owner then approves labeller addresses for that campaign. The administrator approves separate reviewer wallets.
 
 ### 2. Submit and review
 
@@ -70,7 +70,7 @@ The **approval window** starts when the second approval arrives. Its duration co
 
 ### 4. Export settled labels
 
-The organization can download settled records as JSONL from the demo workspace. Each record includes the campaign identifier, task index, prompt, answer, SHA-256 fingerprint, and a `demo: true` flag. These records illustrate the dataset format. The direct ledger rehearsal verifies the program's real on-chain submission fingerprints and escrow balances.
+The organization exports settled records as JSONL. Each record contains the campaign address, task index, prompt, answer and SHA-256 fingerprint. The app verifies the answer against the on-chain commitment before export.
 
 ## Escrow accounting
 
@@ -112,7 +112,7 @@ buyback share  = floor(task price × buyback bps / 10,000)
 
 ## Architecture
 
-The diagram below documents the original integrated architecture. The current web demo runs the lifecycle locally in the browser. The Anchor program remains responsible for on-chain escrow, answer fingerprints, votes, deadlines and payouts when driven by the direct ledger client.
+The current workspace talks directly to the Solana Devnet RPC through the generated client. The Anchor program enforces escrow, votes, deadlines and payouts. The diagram below documents the original hosted architecture for reference.
 
 ![Original architecture: the web app exchanges drafts with the API and requests signatures from the wallet. The wallet sends transactions to the Anchor program, which controls SPL escrow. The API reads finalized state over Solana RPC before publishing text in D1.](docs/diagrams/architecture.png)
 
@@ -139,7 +139,7 @@ The campaign ID is a little-endian `u64`. The task index is a little-endian `u32
 
 ### Demo content and original architecture
 
-The demo uses browser-local sample data and computes SHA-256 fingerprints for submitted answers. Exported JSONL records are explicitly marked as demo data. Optional wallet connection displays a public address only. The original hosted API and storage design, including authenticated drafts and finalized publication, is available in the [previous integrated release](https://github.com/krshn0x/labelvault/tree/dfc5b59). The direct ledger scripts remain available for real program testing.
+The current workspace stores prompts and answers in the browser and supports exchanging a campaign file between participants. Use non-sensitive data and share the file privately. The program records content fingerprints. See [the earlier hosted release](https://github.com/krshn0x/labelvault/tree/dfc5b59) for the historical storage design.
 
 ## Instruction reference
 
@@ -217,7 +217,7 @@ The rehearsal checks that escrow covers all obligations, payments plus releases 
 
 ## Deployment
 
-Deploy the Next.js web demo from `web/` using the [Vercel guide](web/DEPLOY-VERCEL.md). No environment variables, database, or RPC connection are required. The deployed Solana program and its direct test tooling are separate from the browser simulation.
+Deploy the Next.js app from `web/` using the [Vercel guide](web/DEPLOY-VERCEL.md). The browser uses the public Devnet RPC and Phantom. It requires no hosted database or server secrets.
 
 The [FYEO remediation record](docs/security-remediation.md) documents the original integrated release and on-chain security fixes. A follow-up vendor scan remains unverified.
 
@@ -228,7 +228,7 @@ The [FYEO remediation record](docs/security-remediation.md) documents the origin
 | [`programs/labelvault/src/lib.rs`](programs/labelvault/src/lib.rs) | Anchor instructions, account constraints, payout logic and errors |
 | [`web/app/`](web/app/) | Database-free demo entry point and wallet connection |
 | [`web/shared/`](web/shared/) | Dataset parser, funding arithmetic, account readers and generated client |
-| [`web/components/labelvault/`](web/components/labelvault/) | Landing, wallet UI, and local workflow simulation |
+| [`web/components/labelvault/`](web/components/labelvault/) | Landing, campaign funding and wallet UI |
 | [`web/cli/`](web/cli/) | Release checks, local rehearsals and resumable Devnet sessions |
 | [`docs/testing.md`](docs/testing.md) | Build prerequisites, test commands and expected behavior |
 

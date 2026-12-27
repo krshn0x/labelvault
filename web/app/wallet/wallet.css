@@ -59,3 +59,48 @@
 .wv .header-inner {
   max-width: 1060px;
 }
+.wv-feedback {
+  display: grid;
+  gap: 10px;
+  scroll-margin-block: 96px;
+}
+.wv-feedback:empty {
+  display: none;
+}
+.wv .wv-setup {
+  padding: clamp(16px, 3vw, 28px);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: linear-gradient(135deg, var(--accent), var(--card) 72%);
+}
+.wv-setup .eyebrow {
+  margin: 0;
+  color: var(--primary);
+}
+.wv .wv-setup h2 {
+  font-size: clamp(22px, 3vw, 30px);
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+}
+.wv-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.wv-steps li {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.wv-steps strong {
+  display: block;
+  color: var(--foreground);
+  margin-bottom: 4px;
+}
+.wv-prompts,.wv-tasks { max-height:235px;overflow:auto; }
+.wv-prompts {list-style:decimal; padding:10px 22px; font-size:13px;}
+.wv-prompts li {padding:6px 0;border-bottom:1px solid var(--border)}
+.wv summary {cursor:pointer;color:var(--primary);font-size:13px;}
+.wv .metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));}
+.wv .form select {min-width:0;max-width:100%}

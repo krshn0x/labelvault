@@ -48,7 +48,6 @@ export default function Home() {
       <ProductNav />
       <div className="header-controls">
         <ThemeToggle />
-        <Link href="/wallet?new=1" className="button primary">Create campaign <ArrowUpRight size={16} /></Link>
       </div>
     </div></header>
     <div className="lv-public-frame">

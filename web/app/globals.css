@@ -390,14 +390,13 @@ button:not(:disabled) { cursor: pointer; }
 .lv-theme:hover, .lv-public-nav button:hover { background: var(--secondary); color: var(--foreground); }
 .lv-theme svg:first-child, .dark .lv-theme svg:last-child { display: none; }
 .dark .lv-theme svg:first-child { display: block; }
-.lv-public-frame .button, .header-inner:has(.lv-public-nav) .button {
+.lv-public-frame .button {
   border-radius: 999px;
   letter-spacing: -.015em;
   font-weight: 500;
 }
-.lv-public-frame .primary, .header-inner:has(.lv-public-nav) .primary { color: var(--background); background: var(--foreground); }
-.lv-public-frame .primary:hover, .header-inner:has(.lv-public-nav) .primary:hover { background: color-mix(in srgb, var(--foreground) 78%, var(--primary)); }
-.header-inner:has(.lv-public-nav) .button { white-space: nowrap; min-height: 34px; padding: 0 15px; gap: 6px; }
+.lv-public-frame .primary { color: var(--background); background: var(--foreground); }
+.lv-public-frame .primary:hover { background: color-mix(in srgb, var(--foreground) 78%, var(--primary)); }
 .lv-hero-intro {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -901,7 +900,6 @@ button:not(:disabled) { cursor: pointer; }
 }
 @media (max-width: 540px) {
   .header-inner:has(.lv-public-nav) { column-gap: 2px; }
-  .header-inner:has(.lv-public-nav) .button { padding-inline: 13px; }
   .lv-desktop-menu { padding-inline: 9px; gap: 10px; font-size: 11px; }
   .lv-desktop-menu span svg:not(:nth-child(2)) { display: none; }
   .lv-safari-tools, .lv-safari-url svg:last-child { display: none; }
@@ -957,11 +955,6 @@ button:not(:disabled) { cursor: pointer; }
   .header-inner:has(.wallet-id) .brand img { width: 29px; height: 29px; }
   .lv-facts dt { font-size: 11px; }
   .lv-facts dd { font-size: 20px; }
-  .header-inner:has(.lv-public-nav) .button { padding-inline: 10px; }
-}
-
-@media (max-width: 350px) {
-  .header-inner:has(.lv-public-nav) .brand span { display: none; }
 }
 
 /* Local workflow demo */

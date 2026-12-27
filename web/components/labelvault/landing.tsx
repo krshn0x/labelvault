@@ -4,8 +4,8 @@ import { AnswerPrint } from "./answer-print";
 import { useEffect, useRef, useState } from "react";
 import {
   BatteryFull, ChevronLeft, Copy, Mountain, Minus, PanelLeft, Plus, RotateCw, Share, MoveDiagonal2, Search, Wifi, X,
-  ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, ClipboardCheck, Database,
-  FileJson, Fingerprint, Layers3, LayoutDashboard, ListChecks, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, ZoomIn,
+  ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, ClipboardCheck,
+  FileJson, Fingerprint, Layers3, LayoutDashboard, ListChecks, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, PenLine, Building2, ArrowDown,
 } from "lucide-react";
 import Link from "next/link";
 import { campaignFunding } from "@/shared/funding";
@@ -16,50 +16,56 @@ import { MAX_TASKS } from "@/shared/dataset";
 const roles = [
   {
     id: "organizations",
-    seat: "My campaigns",
-    icon: Database,
-    title: "Fund a dataset in one transaction.",
-    description: "Upload your CSV or JSONL, select an existing Devnet token and set the labeller reward. Check the full escrow deposit and fee breakdown before you sign.",
-    detail: "Track submissions as they arrive, then export settled answers with their on-chain fingerprints.",
+    title: "Organizations",
+    icon: Building2,
+    description: "Fund a dataset and export reviewed labels for your model.",
+    steps: [
+      ["Import your prompts", "Upload a CSV or JSONL file."],
+      ["Fund the campaign", "Set a reward and sign the deposit in Phantom."],
+      ["Authorize labellers", "Approve their wallets and share the campaign file."],
+      ["Check the results", "Veto within 72 hours of acceptance or export after settlement."],
+    ],
     action: "Create campaign",
+    href: "/wallet?new=1",
     screenshot: "funding",
-    width: 1114,
-    height: 788,
-    alt: "Deposit review for 10 tasks showing the trainer reward, reviewer fee, treasury and buyback amounts.",
   },
   {
     id: "trainers",
-    seat: "Campaigns",
-    icon: Layers3,
-    title: "Turn feedback into training data.",
-    description: "Open the campaign file and ask the owner to approve your labeller wallet. Choose a prompt, write your label, and explain the evidence behind it.",
-    detail: "Sign your answer and follow the review. When the answer settles, your wallet receives the reward.",
-    action: "Find tasks",
+    title: "Labellers",
+    icon: PenLine,
+    description: "Answer prompts and earn the reward set for each settled task.",
+    steps: [
+      ["Get wallet access", "Ask the campaign owner to approve your address."],
+      ["Open a task", "Import the campaign file and choose a prompt."],
+      ["Submit your label", "Sign your answer and share the updated file with reviewers."],
+      ["Track your reward", "Settlement sends the tokens to your wallet."],
+    ],
+    action: "Open tasks",
+    href: "/wallet",
     screenshot: "labeling",
-    width: 1124,
-    height: 886,
-    alt: "An open task with a customer review and a trainer’s positive sentiment label and explanation.",
   },
   {
     id: "reviewers",
-    seat: "Review desk",
+    title: "Reviewers",
     icon: ClipboardCheck,
-    title: "Review the work behind each label.",
-    description: "Compare the prompt with the trainer’s answer. Approve or reject the work, rate it from 1 to 5, and leave a note explaining your judgment.",
-    detail: "An admin approves your reviewer wallet. Open the latest campaign file to verify each answer against its on-chain fingerprint.",
+    description: "Check each answer independently and explain your vote.",
+    steps: [
+      ["Get reviewer access", "An admin authorizes your reviewer wallet."],
+      ["Verify the answer", "Import the latest file to check the answer fingerprint."],
+      ["Cast your vote", "Approve or reject, rate from 1 to 5 and add a note."],
+      ["Claim your fee", "Approving reviewers can claim after settlement."],
+    ],
     action: "Open review desk",
+    href: "/wallet",
     screenshot: "review",
-    width: 1124,
-    height: 1602,
-    alt: "Review desk showing the original prompt, the trainer’s answer, an approval, a rating of five out of five and a review note.",
   },
 ] as const;
 
 const questions = [
-  ["What kinds of data can I label?", "LabelVault supports text prompts and written answers. You can ask trainers to classify a product review, route a support ticket to the right team, or compare two replies and explain which one better answers a question."],
+  ["What kinds of data can I label?", "LabelVault supports text prompts and written answers. You can ask labellers to classify a product review, route a support ticket to the right team, or compare two replies and explain which one better answers a question."],
   ["Do I need a wallet to try LabelVault?", "Yes. Open LabelVault in Chrome and connect Phantom. Each participant signs their own transactions on Solana Devnet and needs Devnet SOL for fees and account rent."],
   ["What can I upload?", "Add up to " + MAX_TASKS + " text prompts per campaign. Use a CSV column named prompt or a prompt field on each JSONL line."],
-  ["What if the reviewers disagree?", "A third reviewer breaks the tie. Two matching votes decide whether the answer passes. Trainers cannot review their own submissions. The two approving reviewers earn fees after accepted work settles. Rejected work pays no fees and returns the task budget to its owner."],
+  ["What if the reviewers disagree?", "A third reviewer breaks the tie. Two matching votes decide whether the answer passes. Labellers cannot review their own submissions. The two approving reviewers earn fees after accepted work settles. Rejected work pays no fees and returns the task budget to its owner."],
   ["Can an owner reject an accepted answer?", "Yes. The owner can preview the answer and reject it with a reason before the window closes. The owner has 72 hours from acceptance. After that, anyone can submit the settlement transaction for an eligible answer. The owner can then export the full answer."],
   ["What happens to unused funds?", "Closing stops new submissions and releases the budget for untouched tasks. The owner can withdraw released funds. Unreviewed submissions have a 72-hour deadline. After it passes, anyone can expire the submission and release its budget. Escrow continues to reserve accepted rewards and earned fees."],
   ["What does Solana record?", "The program records campaign terms, votes, token transfers and fingerprints of the content. Prompts and answers stay in this browser. Share the campaign file privately with other devices. Settled JSONL records include each answer’s fingerprint."],
@@ -141,7 +147,7 @@ function CampaignPreview() {
     setWindowState(zoomed ? "open" : "zoomed");
   }
   const rows = section === "Tasks" ? tasks : section === "Reviews" ? submitted : submitted.slice(-3);
-  return <figure>
+  return <figure className="lv-preview-tour" id="workflow">
     <div className="lv-preview-stage" data-wallpaper={alaska ? "denali" : "aoraki"}>
       <DesktopMenu />
       <section className="lv-preview" aria-label="Example campaign" ref={preview} inert={hidden} data-window={windowState}>
@@ -200,7 +206,7 @@ function CampaignPreview() {
               {section === "Escrow" ? <>
                 <h3>Initial deposit per task</h3>
                 <dl>{([
-                  ["Trainer reward", sample.trainerReward], ["Reviewer reserve", sample.reviewFee * 3n],
+                  ["Labeller reward", sample.trainerReward], ["Reviewer reserve", sample.reviewFee * 3n],
                   ["Treasury", sample.treasuryShare], ["Buyback", sample.buybackShare],
                 ] as const).map(([label, amount]) => <div className="lv-example-row" key={label}>
                   <dt>{label}</dt><dd>{tokens(amount)} tokens</dd>
@@ -234,7 +240,7 @@ function CampaignFacts() {
   return <dl className="lv-facts" aria-label="Campaign rules">
     <div><dt>Prompts per campaign</dt><dd>Up to {MAX_TASKS}</dd></div>
     <div><dt>Reviewers must agree</dt><dd>2 of 3</dd></div>
-    <div><dt>Owner approval window</dt><dd>72 hours</dd></div>
+    <div><dt>Owner veto window</dt><dd>72 hours</dd></div>
     <div><dt>Settled label export</dt><dd>JSONL <FileJson size={22} /></dd></div>
   </dl>;
 }
@@ -245,14 +251,14 @@ function About() {
       <span className="lv-overline"><Tags size={16} /> About LabelVault</span>
       <h2 id="about-title">How a customer review becomes training data.</h2>
       <p className="lv-lead">A shopper writes, “The replacement arrived a day early and works perfectly.” To teach a model how to recognize sentiment, an AI team needs a person to interpret that feedback and someone else to check the result.</p>
-      <p className="lv-lead">LabelVault connects the team, trainers and reviewers in one campaign. A Solana program holds the budget before anyone starts work.</p>
+      <p className="lv-lead">LabelVault connects the team, labellers and reviewers in one campaign. A Solana program holds the budget before anyone starts work.</p>
     </div>
     <ol className="lv-label-path">
       <li>
         <span><MessageSquareText size={20} /></span>
         <div>
-          <h3>A trainer explains the label</h3>
-          <p>The trainer chooses “positive” and points to the early delivery and the working replacement. Their wallet signs the submission.</p>
+          <h3>A labeller explains the label</h3>
+          <p>The labeller chooses “positive” and points to the early delivery and the working replacement. Their wallet signs the submission.</p>
         </div>
       </li>
       <li>
@@ -266,36 +272,41 @@ function About() {
         <span><Fingerprint size={20} /></span>
         <div>
           <h3>The team gets a traceable record</h3>
-          <p>The owner has 72 hours to reject an accepted answer with a reason. Once the window closes, settlement pays the trainer and unlocks the full answer for export with its Solana address and fingerprint.</p>
+          <p>The owner has 72 hours to reject an accepted answer with a reason. Once the window closes, settlement pays the labeller and unlocks the full answer for export with its Solana address and fingerprint.</p>
         </div>
       </li>
     </ol>
   </section>;
 }
 
-function ProductTour() {
-  return <section id="workflow" className="lv-home-section" aria-label="Workspace screenshots">
-    {roles.map(({ id, seat, title, description, detail, icon: Icon, action, screenshot, alt, width, height }) => (
-      <article className="lv-tour lv-home-section" key={id} id={id} aria-labelledby={id + "-title"}>
-        <div className="lv-tour-copy">
-          <span className="lv-overline"><Icon size={16} /> For {id}</span>
-          <h2 id={id + "-title"}>{title}</h2>
-          <p className="lv-lead">{description}</p>
-          <p className="lv-lead">{detail}</p>
-          <Link className="button primary" href={id === "organizations" ? "/wallet?new=1" : "/wallet"}>
-            {action} <ArrowRight size={16} />
-          </Link>
-        </div>
-        <a className="lv-screen" href={`/tour/${screenshot}.png`} target="_blank" rel="noreferrer"
-          aria-label={`Open full-size screenshot for ${id} in a new tab`}>
-          <span className="lv-screen-caption">
-            <span><Icon size={16} /> {seat === "Campaigns" ? "Find work" : seat}</span>
-            <span>Example data <ZoomIn size={16} /></span>
-          </span>
-          <Image unoptimized src={`/tour/${screenshot}.png`} alt={alt} width={width} height={height} />
-        </a>
-      </article>
-    ))}
+function CampaignRoles() {
+  return <section id="roles" className="lv-roles lv-home-section" aria-labelledby="roles-title">
+    <div className="lv-roles-intro">
+      <div>
+        <span className="lv-overline"><Layers3 size={16} /> Campaign roles</span>
+        <h2 id="roles-title">One campaign,<br /> three roles.</h2>
+      </div>
+      <p className="lv-lead">Each participant connects a separate Phantom wallet. The organization funds the work, labellers submit answers, and two matching votes decide each review.</p>
+    </div>
+    <div className="lv-role-grid">
+      {roles.map(({ id, title, icon: Icon, description, steps, action, href, screenshot }) => (
+        <article key={id} id={id} className="lv-role" aria-labelledby={id + "-title"}>
+          <div className="lv-role-top">
+            <span><Icon size={21} strokeWidth={1.7} /></span>
+            <a href={`/tour/${screenshot}.png`} target="_blank" rel="noreferrer"
+              aria-label={`Preview the ${title.toLowerCase()} workspace in a new tab`}>Preview <ArrowUpRight size={14} /></a>
+          </div>
+          <h3 id={id + "-title"}>{title}</h3>
+          <p>{description}</p>
+          <ol>
+            {steps.map(([step, detail]) => <li key={step}>
+              <div><strong>{step}</strong><span>{detail}</span></div>
+            </li>)}
+          </ol>
+          <Link className="button outline" href={href}>{action}<ArrowRight size={16} /></Link>
+        </article>
+      ))}
+    </div>
   </section>;
 }
 
@@ -304,7 +315,7 @@ function Pricing() {
   const reward = 2;
   const quote = campaignFunding(BigInt(reward * Number(unit)), count, demoShares);
   const allocations = [
-    ["Trainer reward", demoShares.trainerBps, quote.trainerReward],
+    ["Labeller reward", demoShares.trainerBps, quote.trainerReward],
     ["Reviewer reserve", demoShares.reviewerBps, quote.reviewFee * 3n],
     ["Treasury", demoShares.treasuryBps, quote.treasuryShare],
     ["Buyback", demoShares.buybackBps, quote.buybackShare],
@@ -341,20 +352,21 @@ export function Landing() {
     <section className="lv-hero">
       <div className="lv-hero-intro">
         <div className="lv-hero-copy">
-          <h1>Data labeling, <em>paid on Solana.</em></h1>
-          <p>Connect Phantom to fund, label and review tasks on Solana Devnet. Two approvals start a 72-hour owner veto window.</p>
+          <div className="lv-network-label"><span className="lv-solana-mark" aria-hidden="true"><i /><i /><i /></span> Solana Devnet</div>
+          <h1>AI training data,<em>verified by people.</em></h1>
+          <p>Fund a campaign in escrow. Get human labels checked by independent reviewers and pay for accepted work on Solana.</p>
           <div className="actions lv-hero-actions">
             <Link className="button primary" href="/wallet?new=1">Create campaign <ArrowUpRight size={17} /></Link>
-            <a className="button outline" href="#workflow">How it works <ArrowRight size={16} /></a>
+            <a className="button outline" href="#roles">Explore roles <ArrowDown size={16} /></a>
           </div>
         </div>
         <AnswerPrint review={tasks[0].prompt} />
       </div>
-      <CampaignPreview />
     </section>
     <CampaignFacts />
+    <CampaignRoles />
+    <CampaignPreview />
     <About />
-    <ProductTour />
     <Pricing />
     <section className="lv-faq lv-home-section" id="faq" aria-labelledby="faq-title">
       <div><span className="lv-overline"><MessageSquareText size={15} /> FAQ</span><h2 id="faq-title">Before you start</h2></div>

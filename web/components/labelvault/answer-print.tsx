@@ -245,10 +245,14 @@ export function AnswerPrint({ review }: { review: string }) {
   return <form className="lv-print" aria-label="Sample label verification"
     data-result={verified ? match ? "pass" : "fail" : undefined}
     onSubmit={event => { event.preventDefault(); advance(); }}>
+    <div className="lv-print-id">
+      <span>Label fingerprint</span><span>SHA-256</span>
+    </div>
     <button className="lv-print-surface" type="button" onClick={advance} disabled={!hash}
       aria-label={verified ? action : "Verify sample label"}>
       <canvas ref={canvas} data-hash={hash} data-verified={verified || undefined} aria-hidden="true" />
     </button>
+    <span className="lv-digest" aria-label="Sample answer fingerprint">{hash ? hash.slice(0, 10) + "…" + hash.slice(-10) : "—"}</span>
     <div className="lv-print-caption" aria-live="polite">
       {error ? "Open over HTTPS to verify the sample." : verified ? <>
         {match ? <CircleCheck size={16} /> : <CircleX size={16} />}

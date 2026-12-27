@@ -21,8 +21,9 @@ function ProductNav() {
     <button ref={toggle} aria-label="Navigation menu" aria-expanded={open} aria-controls="product-links"
       onClick={() => setOpen(!open)}>{open ? <X size={19} /> : <Menu size={19} />}</button>
     <div id="product-links" onClick={() => setOpen(false)}>
-      <a href="#about">About</a>
+      <a href="#roles">Roles</a>
       <a href="#workflow">Product tour</a>
+      <a href="#about">How it works</a>
       <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
       <a href="https://github.com/krshn0x/labelvault" rel="noreferrer" target="_blank">GitHub <ArrowUpRight size={14} /></a>

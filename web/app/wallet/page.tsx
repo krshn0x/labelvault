@@ -172,7 +172,7 @@ export default function WalletPage() {
         <div className="line">
           <div>
             <p className="eyebrow">LABELVAULT / SOLANA DEVNET</p>
-            <h1>72-hour demo</h1>
+            <h1>Campaign workspace</h1>
           </div>
           {wallet && (
             <div className="actions">
@@ -263,6 +263,11 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
           .filter((k) => k.startsWith(prefix) && k !== prefix + "current")
           .map((k) => k.slice(prefix.length));
         setSaved(keys);
+        // A creation link opens a fresh form once. Keep the last campaign for returning participants.
+        if (new URLSearchParams(window.location.search).get("new") === "1") {
+          window.history.replaceState(null, "", "/wallet");
+          return;
+        }
         const last = localStorage.getItem(prefix + "current");
         if (last && keys.includes(last)) setData(dataset(JSON.parse(localStorage.getItem(prefix + last)!)));
       } catch {
@@ -495,7 +500,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
         {state && !state.cfg && (
           <section className="wv-setup stack">
             <p className="eyebrow">STEP 1 OF 3 · ONE-TIME SETUP</p>
-            <h2>Activate the 72-hour workflow</h2>
+            <h2>Set up campaign funding</h2>
             <p>
               Campaign funding unlocks after the setup transaction confirms. The owner has 72 hours to veto an
               accepted answer. This setting applies to all campaigns and cannot be changed.
@@ -517,7 +522,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                     disabled={disabled || !supported}
                     onClick={() => simulate({ kind: "setup" })}
                   >
-                    Preview 72-hour setup
+                    Review setup
                   </button>
                 </div>
               </>
@@ -553,7 +558,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
               <h2>Campaign files</h2>
               {data && !state?.reviewer && !work?.trainer && (
                 <button className="text-button" onClick={() => select()}>
-                  New campaign
+                  Create campaign
                 </button>
               )}
             </div>

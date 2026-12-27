@@ -84,7 +84,7 @@ export function FundCampaign({
     <form className="panel stack form" onSubmit={submit}>
       <div>
         <p className="eyebrow">ORGANIZATION · SOLANA DEVNET</p>
-        <h2>Fund a campaign</h2>
+        <h2>Create campaign</h2>
       </div>
       <label>
         Campaign name

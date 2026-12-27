@@ -1,4 +1,4 @@
-# Deploy the 72-hour workspace
+# Deploy the campaign workspace
 
 1. Import the repository into Vercel with root directory `web`.
 2. Use the Next.js framework and the build settings in `vercel.json` (`npm ci` and `npm run build:vercel`).

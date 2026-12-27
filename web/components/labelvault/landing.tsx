@@ -21,7 +21,7 @@ const roles = [
     title: "Fund a dataset in one transaction.",
     description: "Upload your CSV or JSONL, select an existing Devnet token and set the labeller reward. Check the full escrow deposit and fee breakdown before you sign.",
     detail: "Track submissions as they arrive, then export settled answers with their on-chain fingerprints.",
-    action: "Create a campaign",
+    action: "Create campaign",
     screenshot: "funding",
     width: 1114,
     height: 788,
@@ -57,10 +57,10 @@ const roles = [
 
 const questions = [
   ["What kinds of data can I label?", "LabelVault supports text prompts and written answers. You can ask trainers to classify a product review, route a support ticket to the right team, or compare two replies and explain which one better answers a question."],
-  ["Do I need a wallet to try LabelVault?", "Yes. Open the 72-hour demo in Chrome and connect Phantom. Each participant signs their own transactions on Solana Devnet and needs Devnet SOL for fees and account rent."],
+  ["Do I need a wallet to try LabelVault?", "Yes. Open LabelVault in Chrome and connect Phantom. Each participant signs their own transactions on Solana Devnet and needs Devnet SOL for fees and account rent."],
   ["What can I upload?", "Add up to " + MAX_TASKS + " text prompts per campaign. Use a CSV column named prompt or a prompt field on each JSONL line."],
   ["What if the reviewers disagree?", "A third reviewer breaks the tie. Two matching votes decide whether the answer passes. Trainers cannot review their own submissions. The two approving reviewers earn fees after accepted work settles. Rejected work pays no fees and returns the task budget to its owner."],
-  ["Can an owner reject an accepted answer?", "Yes. The owner can preview the answer and reject it with a reason before the window closes. The demo uses 72 hours from acceptance. After that, anyone can submit the settlement transaction for an eligible answer. The owner can then export the full answer."],
+  ["Can an owner reject an accepted answer?", "Yes. The owner can preview the answer and reject it with a reason before the window closes. The owner has 72 hours from acceptance. After that, anyone can submit the settlement transaction for an eligible answer. The owner can then export the full answer."],
   ["What happens to unused funds?", "Closing stops new submissions and releases the budget for untouched tasks. The owner can withdraw released funds. Unreviewed submissions have a 72-hour deadline. After it passes, anyone can expire the submission and release its budget. Escrow continues to reserve accepted rewards and earned fees."],
   ["What does Solana record?", "The program records campaign terms, votes, token transfers and fingerprints of the content. Prompts and answers stay in this browser. Share the campaign file privately with other devices. Settled JSONL records include each answer’s fingerprint."],
 ];
@@ -222,7 +222,7 @@ function CampaignPreview() {
       <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState("open")} />
     </div>
     <figcaption className="lv-demo-label">
-      <span>72-hour campaign preview</span>
+      <span>Campaign preview</span>
       <button onClick={() => setAlaska(!alaska)} title={alaska ? "Switch to New Zealand" : "Switch to Alaska"}>
         <Mountain size={15} />{alaska ? "Denali, Alaska" : "Aoraki, New Zealand"}<ChevronDown size={13} />
       </button>
@@ -231,7 +231,7 @@ function CampaignPreview() {
 }
 
 function CampaignFacts() {
-  return <dl className="lv-facts" aria-label="Demo campaign rules">
+  return <dl className="lv-facts" aria-label="Campaign rules">
     <div><dt>Prompts per campaign</dt><dd>Up to {MAX_TASKS}</dd></div>
     <div><dt>Reviewers must agree</dt><dd>2 of 3</dd></div>
     <div><dt>Owner approval window</dt><dd>72 hours</dd></div>
@@ -282,7 +282,7 @@ function ProductTour() {
           <h2 id={id + "-title"}>{title}</h2>
           <p className="lv-lead">{description}</p>
           <p className="lv-lead">{detail}</p>
-          <Link className="button primary" href="/wallet">
+          <Link className="button primary" href={id === "organizations" ? "/wallet?new=1" : "/wallet"}>
             {action} <ArrowRight size={16} />
           </Link>
         </div>
@@ -331,7 +331,7 @@ function Pricing() {
         {allocations.map(([name, bps, amount]) => <div key={name}><dt>{name} <span>{bps / 100}%</span></dt><dd>{tokens(amount)} tokens</dd></div>)}
       </dl>
       <p>After settlement, each approving reviewer can claim {tokens(quote.reviewFee)} tokens. The owner can withdraw the remaining {tokens(quote.reviewFee)} tokens from the reviewer reserve per task.</p>
-      <Link className="text-button" href="/wallet">Start a new campaign <ArrowUpRight size={16} /></Link>
+      <Link className="text-button" href="/wallet?new=1">Create campaign <ArrowUpRight size={16} /></Link>
     </div>
   </section>;
 }
@@ -344,7 +344,7 @@ export function Landing() {
           <h1>Data labeling, <em>paid on Solana.</em></h1>
           <p>Connect Phantom to fund, label and review tasks on Solana Devnet. Two approvals start a 72-hour owner veto window.</p>
           <div className="actions lv-hero-actions">
-            <Link className="button primary" href="/wallet">Open 72-hour demo <ArrowUpRight size={17} /></Link>
+            <Link className="button primary" href="/wallet?new=1">Create campaign <ArrowUpRight size={17} /></Link>
             <a className="button outline" href="#workflow">How it works <ArrowRight size={16} /></a>
           </div>
         </div>
@@ -365,7 +365,7 @@ export function Landing() {
     <section className="lv-home-end" aria-label="Get started">
       <h2>Ready to label your first dataset?</h2>
       <div className="actions">
-        <Link className="button primary" href="/wallet">Create a campaign <ArrowRight size={16} /></Link>
+        <Link className="button primary" href="/wallet?new=1">Create campaign <ArrowRight size={16} /></Link>
 
       </div>
     </section>

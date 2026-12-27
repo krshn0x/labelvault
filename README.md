@@ -4,7 +4,7 @@ LabelVault is a Solana escrow program and web app for human-reviewed AI training
 
 A trainer can see that the campaign is funded before taking a task. The owner can inspect a preview and challenge an accepted answer before payment. After settlement, each exported label carries the campaign address, task index and on-chain answer fingerprint.
 
-**[Open the 72-hour Devnet workspace](https://labelvault-five.vercel.app/wallet)** · Use distinct Phantom addresses for the organization, labeller and reviewers. The [wallet guide](web/WALLET-WORKSPACE.md) covers setup, signatures and campaign file exchange.
+**[Open the campaign workspace](https://labelvault-five.vercel.app/wallet)** · Use distinct Phantom addresses for the organization, labeller and reviewers. The [wallet guide](web/WALLET-WORKSPACE.md) covers setup, signatures and campaign file exchange.
 
 **Solana Devnet** · [Program on Explorer](https://explorer.solana.com/address/5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn?cluster=devnet) · [Finalized upgrade](https://explorer.solana.com/tx/2duNbhs6obtQZTXBcJ3xXvJbf6NgzVAdW2P6ZzP3m9K5F97tn8834NFtqxkdoHTApH2y58RZE8hEd7Z98fXBzYny?cluster=devnet) · [Test results](#test-results)
 
@@ -24,7 +24,7 @@ npm ci
 npm run dev
 ```
 
-Open the development server and select **Open 72-hour demo**. Connect Phantom with Solana Devnet enabled. The authority must complete one-time setup before funding. The owner and each participant sign their own actions. See [offline validator testing](docs/testing.md) for automated checks.
+Open the development server and select **Create campaign**. Connect Phantom with Solana Devnet enabled. The authority must complete one-time setup before funding. The owner and each participant sign their own actions. See [offline validator testing](docs/testing.md) for automated checks.
 
 ## Campaign walkthrough
 

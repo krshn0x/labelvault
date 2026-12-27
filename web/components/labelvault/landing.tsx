@@ -4,8 +4,8 @@ import { AnswerPrint } from "./answer-print";
 import { useEffect, useRef, useState } from "react";
 import {
   BatteryFull, ChevronLeft, Copy, Mountain, Minus, PanelLeft, Plus, RotateCw, Share, MoveDiagonal2, Search, Wifi, X,
-  ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, ClipboardCheck,
-  FileJson, Fingerprint, Layers3, LayoutDashboard, ListChecks, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, PenLine, Building2, ArrowDown,
+  ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, Check,
+  FileJson, Fingerprint, Layers3, LayoutDashboard, ListChecks, LockKeyhole, MessageSquareText, ShieldCheck, Tags, Wallet, ArrowDown,
 } from "lucide-react";
 import Link from "next/link";
 import { campaignFunding } from "@/shared/funding";
@@ -17,47 +17,41 @@ const roles = [
   {
     id: "organizations",
     title: "Organizations",
-    icon: Building2,
-    description: "Fund a dataset and export reviewed labels for your model.",
+    description: "Fund a campaign and export reviewed labels for your model.",
     steps: [
-      ["Import your prompts", "Upload a CSV or JSONL file."],
-      ["Fund the campaign", "Set a reward and sign the deposit in Phantom."],
-      ["Authorize labellers", "Approve their wallets and share the campaign file."],
-      ["Check the results", "Veto within 72 hours of acceptance or export after settlement."],
+      "Import prompts from CSV or JSONL.",
+      "Sign the escrow deposit in Phantom.",
+      "Approve labellers and share the file.",
+      "Check accepted labels within 72 hours. Export after settlement.",
     ],
     action: "Create campaign",
     href: "/wallet?new=1",
-    screenshot: "funding",
   },
   {
     id: "trainers",
     title: "Labellers",
-    icon: PenLine,
-    description: "Answer prompts and earn the reward set for each settled task.",
+    description: "Turn prompts into training data and earn a reward for each settled task.",
     steps: [
-      ["Get wallet access", "Ask the campaign owner to approve your address."],
-      ["Open a task", "Import the campaign file and choose a prompt."],
-      ["Submit your label", "Sign your answer and share the updated file with reviewers."],
-      ["Track your reward", "Settlement sends the tokens to your wallet."],
+      "Get wallet approval from the owner.",
+      "Open the file and choose a prompt.",
+      "Sign and share your work with reviewers.",
+      "Receive your reward at settlement.",
     ],
     action: "Open tasks",
     href: "/wallet",
-    screenshot: "labeling",
   },
   {
     id: "reviewers",
     title: "Reviewers",
-    icon: ClipboardCheck,
-    description: "Check each answer independently and explain your vote.",
+    description: "Check each label independently and explain your vote.",
     steps: [
-      ["Get reviewer access", "An admin authorizes your reviewer wallet."],
-      ["Verify the answer", "Import the latest file to check the answer fingerprint."],
-      ["Cast your vote", "Approve or reject, rate from 1 to 5 and add a note."],
-      ["Claim your fee", "Approving reviewers can claim after settlement."],
+      "Get wallet approval from an admin.",
+      "Verify the answer in the latest file.",
+      "Vote, rate the answer and add a note.",
+      "Claim your fee once an approved answer settles.",
     ],
     action: "Open review desk",
     href: "/wallet",
-    screenshot: "review",
   },
 ] as const;
 
@@ -87,12 +81,12 @@ const previewSections = [
 ] as const;
 
 const exampleTasks = [
-  ["The replacement arrived a day early and works perfectly.", "Settled"],
-  ["The new update fixed my connection issues.", "Accepted"],
-  ["Shipping took two weeks longer than promised.", "Open"],
+  ["The replacement arrived a day early and works perfectly.", "Settled", "Positive"],
+  ["The new update fixed my connection issues.", "Accepted", "Positive"],
+  ["Shipping took two weeks longer than promised.", "Open", null],
 ] as const;
-const tasks = exampleTasks.map(([prompt, status], i) => ({
-  id: String(i + 1).padStart(2, "0"), prompt, status,
+const tasks = exampleTasks.map(([prompt, status, label], i) => ({
+  id: String(i + 1).padStart(2, "0"), prompt, status, label,
 }));
 const sample = campaignFunding(2n * unit, tasks.length, demoShares);
 const submitted = tasks.filter(({ status }) => status !== "Open");
@@ -213,11 +207,22 @@ function CampaignPreview() {
                 </div>)}</dl>
               </> : <>
                 <h3>{section === "Overview" ? "Recent submissions" : section === "Reviews" ? "Review results" : "All tasks"}</h3>
-                <ol>{rows.map(({ id, prompt, status }) => (
-                  <li className="lv-example-row" key={id}>
-                    <span>#{id}</span>
-                    <span title={prompt}>{prompt}</span>
-                    <span data-status={status}>{section === "Reviews" ? "2 approvals" : status}</span>
+                <ol className="lv-tour-tasks">{rows.map(({ id, prompt, status, label }) => (
+                  <li key={id}>
+                    <details name="tour-task">
+                      <summary className="lv-example-row">
+                        <span>#{id}</span>
+                        <span>{prompt}</span>
+                        <span data-status={status}>{section === "Reviews" ? "2 approvals" : status}</span>
+                        <ChevronDown size={14} aria-hidden="true" />
+                      </summary>
+                      <div className="lv-tour-answer">
+                        <strong>{label ? label + " · 2 approvals" : "Awaiting a label"}</strong>
+                        <span>{status === "Settled" ? tokens(sample.trainerReward) + " tokens paid to the labeller."
+                          : status === "Accepted" ? "The owner has 72 hours from acceptance to veto this label."
+                          : "An authorized labeller can submit a response."}</span>
+                      </div>
+                    </details>
                   </li>
                 ))}</ol>
               </>}
@@ -228,7 +233,7 @@ function CampaignPreview() {
       <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState("open")} />
     </div>
     <figcaption className="lv-demo-label">
-      <span>Campaign preview</span>
+      <span>Sample campaign</span>
       <button onClick={() => setAlaska(!alaska)} title={alaska ? "Switch to New Zealand" : "Switch to Alaska"}>
         <Mountain size={15} />{alaska ? "Denali, Alaska" : "Aoraki, New Zealand"}<ChevronDown size={13} />
       </button>
@@ -279,30 +284,56 @@ function About() {
   </section>;
 }
 
+function RoleExample({ role }: { role: (typeof roles)[number]["id"] }) {
+  return <div className="lv-role-art">
+    <span className="sr-only">Example campaign</span>
+    {role === "organizations" && (
+      <div className="lv-escrow-slip">
+        <div><LockKeyhole size={14} />Initial deposit</div>
+        <strong>{tokens(sample.totalDeposit)} <small>tokens</small></strong>
+        <div className="lv-task-bars" aria-hidden="true">
+          {tasks.map(task => <i key={task.id} />)}
+        </div>
+        <span>{sample.taskCount} tasks × {tokens(sample.pricePerTask)} tokens</span>
+      </div>
+    )}
+    {role === "trainers" && (
+      <div className="lv-annotation">
+        <q>{tasks[0].prompt}</q>
+        <span><Tags size={14} />{tasks[0].label}</span>
+      </div>
+    )}
+    {role === "reviewers" && (
+      <div className="lv-verdict">
+        <div>{["Reviewer A", "Reviewer B"].map(label =>
+          <span key={label}><Check size={14} strokeWidth={2.5} />{label}</span>
+        )}</div>
+        <svg aria-hidden="true" width="44" height="54" viewBox="0 0 44 54" fill="none" stroke="currentColor">
+          <path d="M0 1H10Q20 1 20 11V17Q20 27 30 27H44M0 53H10Q20 53 20 43V37Q20 27 30 27" />
+          <circle cx="43" cy="27" r="2" fill="currentColor" />
+        </svg>
+        <strong><ShieldCheck size={22} />Accepted</strong>
+      </div>
+    )}
+  </div>;
+}
+
 function CampaignRoles() {
   return <section id="roles" className="lv-roles lv-home-section" aria-labelledby="roles-title">
     <div className="lv-roles-intro">
       <div>
         <span className="lv-overline"><Layers3 size={16} /> Campaign roles</span>
-        <h2 id="roles-title">One campaign,<br /> three roles.</h2>
+        <h2 id="roles-title">One campaign, three roles.</h2>
       </div>
-      <p className="lv-lead">Each participant connects a separate Phantom wallet. The organization funds the work, labellers submit answers, and two matching votes decide each review.</p>
+      <p className="lv-lead">Each role uses a separate Phantom wallet. Here’s how one sample campaign moves from funding to review.</p>
     </div>
     <div className="lv-role-grid">
-      {roles.map(({ id, title, icon: Icon, description, steps, action, href, screenshot }) => (
+      {roles.map(({ id, title, description, steps, action, href }) => (
         <article key={id} id={id} className="lv-role" aria-labelledby={id + "-title"}>
-          <div className="lv-role-top">
-            <span><Icon size={21} strokeWidth={1.7} /></span>
-            <a href={`/tour/${screenshot}.png`} target="_blank" rel="noreferrer"
-              aria-label={`Preview the ${title.toLowerCase()} workspace in a new tab`}>Preview <ArrowUpRight size={14} /></a>
-          </div>
+          <RoleExample role={id} />
           <h3 id={id + "-title"}>{title}</h3>
           <p>{description}</p>
-          <ol>
-            {steps.map(([step, detail]) => <li key={step}>
-              <div><strong>{step}</strong><span>{detail}</span></div>
-            </li>)}
-          </ol>
+          <ol>{steps.map(step => <li key={step}>{step}</li>)}</ol>
           <Link className="button outline" href={href}>{action}<ArrowRight size={16} /></Link>
         </article>
       ))}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/components/labelvault/theme-provider";
+import { PhantomSession } from "@/components/labelvault/phantom-session";
 import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
@@ -22,7 +23,7 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          {children}
+          <PhantomSession>{children}</PhantomSession>
           <Toaster position="bottom-right" />
         </ThemeProvider>
       </body>

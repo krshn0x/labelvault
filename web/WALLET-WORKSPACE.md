@@ -1,6 +1,8 @@
 # Wallet workspace
 
-Open [the wallet workspace](https://labelvault-five.vercel.app/wallet) in Chrome. Select the intended account in Phantom and enable Solana Devnet. Use Devnet SOL for each participant’s transaction fees and account rent. Connecting and reading roles are free.
+Select your intended account in Phantom and enable Solana Devnet. In Chrome, choose **Connect wallet** on the [homepage](https://labelvault-five.vercel.app/) or in the [wallet workspace](https://labelvault-five.vercel.app/wallet). Confirm in Phantom. Your address in the homepage header opens a menu with **Open workspace** and **Disconnect**. Use Devnet SOL for each participant’s transaction fees and account rent. Connecting and reading roles are free.
+
+Any connected wallet can prepare a new campaign. One address can own a campaign, label in a second and review in a third. Within a campaign, owners cannot label or review their own tasks. Labeller access takes precedence over a reviewer profile. An address that has already voted cannot be assigned labelling work in that campaign. An author stays ineligible to review that campaign even after labeller access is revoked. Campaign creation on Devnet requires protocol setup and a funded token account. Keep the form open while waiting for setup, then select **Refresh permissions**.
 
 ## Run a campaign
 

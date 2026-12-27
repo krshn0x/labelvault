@@ -11,8 +11,10 @@ export function FundCampaign({
   rpc,
   actor,
   onReview,
+  fundingReady,
 }: {
   rpc: Rpc;
+  fundingReady: boolean;
   actor: Address;
   onReview: (r: Request) => void;
 }) {
@@ -77,7 +79,7 @@ export function FundCampaign({
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (asset && quote && !issue && name.trim())
+    if (fundingReady && asset && quote && !issue && name.trim())
       onReview({ kind: "fund", asset, name: name.trim(), reward, prompts });
   }
   return (
@@ -203,10 +205,14 @@ export function FundCampaign({
         </p>
       )}
       <p className="muted">
-        Review the escrow and network fee first. Choose <strong>Fund campaign in Phantom</strong> in the
-        preview to open your wallet. The campaign starts after confirmation.
+        {fundingReady ? (
+          <>Review the escrow and network fee first. Choose <strong>Fund campaign in Phantom</strong> to
+            sign. The campaign starts after confirmation.</>
+        ) : (
+          "Funding requires an active Devnet configuration and a wallet with Devnet signing enabled. Keep this page open to retain your draft."
+        )}
       </p>
-      <button className="button primary" disabled={!quote || !!issue || !name.trim()}>
+      <button className="button primary" disabled={!fundingReady || !quote || !!issue || !name.trim()}>
         <Wallet size={16} /> Review funding
       </button>
     </form>

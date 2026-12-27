@@ -104,3 +104,5 @@
 .wv summary {cursor:pointer;color:var(--primary);font-size:13px;}
 .wv .metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));}
 .wv .form select {min-width:0;max-width:100%}
+
+.wv #campaign-files { scroll-margin-top: 94px; }

@@ -325,7 +325,7 @@ function CampaignRoles() {
         <span className="lv-overline"><Layers3 size={16} /> Campaign roles</span>
         <h2 id="roles-title">One campaign, three roles.</h2>
       </div>
-      <p className="lv-lead">Each role uses a separate Phantom wallet. Here’s how one sample campaign moves from funding to review.</p>
+      <p className="lv-lead">Use the same wallet for different roles across campaigns. Within one campaign, the owner, labellers and reviewers use separate wallets.</p>
     </div>
     <div className="lv-role-grid">
       {roles.map(({ id, title, description, steps, action, href }) => (

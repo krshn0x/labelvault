@@ -3,8 +3,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { useRef, useState } from "react";
-import { ArrowUpRight, Menu, Moon, Sun, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Menu, Moon, Sun, Wallet, ChevronDown, LogOut, X } from "lucide-react";
+import { usePhantom } from "@/components/labelvault/phantom-session";
+import { shortAddress } from "@/components/labelvault/types";
 import { Landing } from "@/components/labelvault/landing";
 
 function ProductNav() {
@@ -39,6 +41,56 @@ function ThemeToggle() {
   </button>;
 }
 
+function WalletControl() {
+  const { wallet, connecting, connect, disconnect, message, cancel } = usePhantom();
+  const [open, setOpen] = useState(false);
+  const control = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function closeOutside(event: PointerEvent) {
+      if (!control.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [open]);
+
+  return <div className="lv-wallet-control" ref={control}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={event => {
+      if (event.key === "Escape" && open) {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }}>
+    {wallet ? <>
+      <button className="button outline" ref={trigger} onClick={() => setOpen(!open)}
+        title={wallet.account.address} aria-expanded={open} aria-controls="wallet-options">
+        <Wallet size={16} />{shortAddress(wallet.account.address, 4, 4)}<ChevronDown size={14} />
+      </button>
+      {open && <div className="lv-wallet-popover" id="wallet-options">
+        <strong>Phantom · Devnet</strong>
+        <code>{wallet.account.address}</code>
+        <Link href="/wallet">Open workspace <ArrowUpRight size={15} /></Link>
+        <button onClick={() => { setOpen(false); void disconnect(); }}>Disconnect <LogOut size={15} /></button>
+      </div>}
+    </> : <>
+      <button className="button primary" ref={trigger} disabled={connecting}
+        onClick={() => { setOpen(true); void connect(); }}>
+        <Wallet size={16} />{connecting ? "Connecting…" : "Connect wallet"}
+      </button>
+      {connecting && <div className="lv-wallet-popover">
+        <span role="status">Confirm the connection in Phantom.</span>
+        <button onClick={() => { setOpen(false); cancel(); }}>Cancel <X size={15} /></button>
+      </div>}
+      {open && message && <div className="lv-wallet-popover">
+        <span role="alert">{message}</span>
+        <button onClick={() => setOpen(false)}>Dismiss <X size={15} /></button>
+      </div>}
+    </>}
+  </div>;
+}
+
 export default function Home() {
   return <>
     <a className="lv-skip" href="#main">Skip to content</a>
@@ -49,6 +101,7 @@ export default function Home() {
       <ProductNav />
       <div className="header-controls">
         <ThemeToggle />
+        <WalletControl />
       </div>
     </div></header>
     <div className="lv-public-frame">

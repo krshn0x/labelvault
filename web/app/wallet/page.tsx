@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { getWallets } from "@wallet-standard/app";
+import { active, errorText, usePhantom } from "@/components/labelvault/phantom-session";
 import { address } from "@solana/kit";
 import { ArrowLeft, CheckCircle2, RefreshCw, ShieldCheck, Wallet, ExternalLink } from "lucide-react";
 import {
   type Account,
-  type Provider,
   type WalletConnection,
   shortAddress,
 } from "@/components/labelvault/types";
@@ -22,18 +21,6 @@ import "./wallet.css";
 
 const rpc = rpcFor(DEVNET_RPC);
 const prefix = "labelvault:wallet:v1:";
-function errorText(e: unknown) {
-  const code = e && typeof e === "object" && "code" in e ? e.code : undefined;
-  if (code === 4001) return "Request declined in Phantom. You can try again.";
-  if (code === -32002)
-    return "Phantom already has a request open. Check the extension in your browser toolbar.";
-  const message = e instanceof Error ? e.message : "The wallet request was cancelled. Please retry.";
-  if (/429|too many requests/i.test(message))
-    return "Devnet is rate limiting requests. Wait a minute, then refresh permissions.";
-  if (/failed to fetch|networkerror|timed out/i.test(message))
-    return "Could not reach Solana Devnet. Check your network and refresh permissions before retrying.";
-  return message;
-}
 function remaining(deadline: bigint, now: number) {
   const seconds = Math.max(0, Number(deadline) - now);
   if (!seconds) return "Window closed";
@@ -75,79 +62,8 @@ type Signing = {
     chain: string;
   }) => Promise<readonly { signedTransaction: Uint8Array }[]>;
 };
-function phantom() {
-  return getWallets()
-    .get()
-    .find((p) => p.name === "Phantom" && p.features["standard:connect"]);
-}
-function active(accounts: readonly Account[]) {
-  return accounts.find((a) => a.chains.some((c) => c.startsWith("solana:")));
-}
 export default function WalletPage() {
-  const [wallet, setWallet] = useState<WalletConnection>();
-  const [message, setMessage] = useState("");
-  const [connecting, setConnecting] = useState(false);
-  const attempt = useRef(0);
-  function select(provider: Provider, accounts: readonly Account[]) {
-    const account = active(accounts);
-    setWallet(account ? { provider, account } : undefined);
-    setMessage(account ? "" : "Select a Solana account in Phantom and reconnect.");
-  }
-  useEffect(() => {
-    function restore() {
-      const p = phantom();
-      if (!attempt.current && p && active(p.accounts)) select(p, p.accounts);
-    }
-    const id = window.setTimeout(restore, 0);
-    const stop = getWallets().on("register", restore);
-    return () => {
-      clearTimeout(id);
-      stop();
-    };
-  }, []);
-  const provider = wallet?.provider;
-  useEffect(() => {
-    if (!provider) return;
-    const events = provider.features["standard:events"] as
-      { on?: (e: "change", cb: (v: { accounts?: readonly Account[] }) => void) => () => void } | undefined;
-    return events?.on?.("change", ({ accounts }) => {
-      if (accounts) {
-        attempt.current++;
-        setConnecting(false);
-        select(provider, accounts);
-      }
-    });
-  }, [provider]);
-  async function connect() {
-    const id = ++attempt.current;
-    setConnecting(true);
-    setMessage("");
-    try {
-      const p = phantom();
-      if (!p) throw Error("Open this page in Chrome with Phantom installed and enabled.");
-      const feature = p.features["standard:connect"] as {
-        connect: () => Promise<{ accounts: readonly Account[] }>;
-      };
-      const { accounts } = await feature.connect();
-      if (id === attempt.current) select(p, accounts);
-    } catch (e) {
-      if (id === attempt.current) setMessage(errorText(e));
-    } finally {
-      if (id === attempt.current) setConnecting(false);
-    }
-  }
-  async function disconnect() {
-    attempt.current++;
-    setWallet(undefined);
-    setMessage("");
-    try {
-      await (
-        provider?.features["standard:disconnect"] as { disconnect?: () => Promise<void> }
-      )?.disconnect?.();
-    } catch {
-      setMessage("Local session cleared. Check Phantom before reconnecting.");
-    }
-  }
+  const { wallet, message, connecting, connect, cancel, disconnect } = usePhantom();
   return (
     <div className="wv">
       <header className="header">
@@ -160,9 +76,13 @@ export default function WalletPage() {
               <i />
               Devnet
             </span>
-            {wallet && (
+            {wallet ? (
               <button className="button outline" onClick={disconnect}>
                 Disconnect
+              </button>
+            ) : (
+              <button className="button primary" disabled={connecting} onClick={connect}>
+                <Wallet size={16} /> {connecting ? "Check Phantom…" : "Connect wallet"}
               </button>
             )}
           </div>
@@ -176,7 +96,7 @@ export default function WalletPage() {
           </div>
           {wallet && (
             <div className="actions">
-              <Wallet size={17} />
+              <Wallet size={17} /> <span>Connected Phantom</span>
               {explorer(wallet.account.address)}
             </div>
           )}
@@ -206,13 +126,7 @@ export default function WalletPage() {
                 {connecting ? "Check Phantom…" : "Connect Phantom"}
               </button>
               {connecting && (
-                <button
-                  className="button outline"
-                  onClick={() => {
-                    attempt.current++;
-                    setConnecting(false);
-                  }}
-                >
+                <button className="button outline" onClick={cancel}>
                   Cancel
                 </button>
               )}
@@ -469,8 +383,8 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
           </button>
         </div>
         <p className="muted">
-          The connected wallet determines access. Use separate Solana addresses for the organization, labeller
-          and each reviewer. Each signer needs Devnet SOL for fees and rent.
+          Your wallet can own, label and review across different campaigns. Each campaign needs
+          separate wallets for its owner, labellers and reviewers.
         </p>
         <div className="wv-feedback" ref={feedback}>
           {busy && (
@@ -497,7 +411,15 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
             Enable Solana Devnet and transaction signing in Phantom before continuing.
           </p>
         )}
-        {state && !state.cfg && (
+        {state && !state.cfg && !state.setup && (
+          <div className="notice" role="status">
+            <span>
+              Your wallet is connected. You can prepare a campaign now. After the administrator activates
+              funding on Devnet, select <strong>Refresh permissions</strong>.
+            </span>
+          </div>
+        )}
+        {state && !state.cfg && state.setup && (
           <section className="wv-setup stack">
             <p className="eyebrow">STEP 1 OF 3 · ONE-TIME SETUP</p>
             <h2>Set up campaign funding</h2>
@@ -509,29 +431,20 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
               <span>Setup authority</span>
               {explorer(authority)}
             </div>
-            {state.setup ? (
-              <>
-                <p className="muted">
-                  This wallet becomes the admin and receives treasury and buyback shares. Preview the fee,
-                  then choose <strong>Sign in Phantom</strong> and confirm in the extension. Connecting alone
-                  does not activate the program.
-                </p>
-                <div>
-                  <button
-                    className="button primary"
-                    disabled={disabled || !supported}
-                    onClick={() => simulate({ kind: "setup" })}
-                  >
-                    Review setup
-                  </button>
-                </div>
-              </>
-            ) : (
-              <p className="notice">
-                Switch to the setup authority in Phantom, or ask the administrator to complete setup. Once
-                confirmed, refresh permissions.
-              </p>
-            )}
+            <p className="muted">
+              This wallet becomes the admin and receives treasury and buyback shares. Preview the fee,
+              then choose <strong>Sign in Phantom</strong> and confirm in the extension. Connecting alone
+              does not activate the program.
+            </p>
+            <div>
+              <button
+                className="button primary"
+                disabled={disabled || !supported}
+                onClick={() => simulate({ kind: "setup" })}
+              >
+                Review setup
+              </button>
+            </div>
             <ol className="wv-steps">
               <li>
                 <strong>2 · Fund a campaign</strong>Upload a dataset, select a funded token account and review
@@ -547,16 +460,26 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
         {state?.cfg && (
           <div className="line">
             <span className="muted">Active · 72h review · 72h owner veto</span>
-            <span className="actions">Admin {explorer(state.cfg.admin)}</span>
+            {!data && <a className="text-button" href="#campaign-files">Open an existing campaign</a>}
           </div>
         )}
       </section>
+      {!data && (
+        <fieldset disabled={disabled} className="stack">
+          <FundCampaign
+            actor={actor}
+            rpc={rpc}
+            onReview={simulate}
+            fundingReady={!!state?.cfg && !!supported}
+          />
+        </fieldset>
+      )}
       {(state?.cfg || data) && (
         <fieldset className="stack" disabled={disabled}>
           <div className="panel form stack">
             <div className="line">
-              <h2>Campaign files</h2>
-              {data && !state?.reviewer && !work?.trainer && (
+              <h2 id="campaign-files">Campaign files</h2>
+              {data && (
                 <button className="text-button" onClick={() => select()}>
                   Create campaign
                 </button>
@@ -582,7 +505,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                     }
                   }}
                 >
-                  <option value="" disabled={state?.reviewer || work?.trainer}>
+                  <option value="">
                     Select a campaign
                   </option>
                   {saved.map((id) => (
@@ -630,10 +553,8 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
               {state.reviewer && !data && (
                 <p className="notice">
                   Open the latest campaign file from the labeller to review submitted answers.
+                  Campaigns you own or label are excluded.
                 </p>
-              )}
-              {state.cfg && !data && !state.reviewer && (
-                <FundCampaign actor={actor} rpc={rpc} onReview={simulate} />
               )}
               {work && (state.admin || work.owner) && (
                 <div className="wv-pair">
@@ -653,6 +574,14 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                       {work.campaign.submittedCount} of {work.campaign.taskCount} tasks submitted
                     </span>
                   </div>
+                  {!work.owner && !work.trainer && !state.reviewer && !work.subs.some(item => item?.trainer === actor) && (
+                    <div className="notice">
+                      <span>
+                        To label, ask the campaign owner to approve your address. To review, ask the program
+                        administrator {state.cfg && explorer(state.cfg.admin)} for access. Refresh permissions after approval.
+                      </span>
+                    </div>
+                  )}
                   <div className="actions wv-tasks">
                     {data.prompts.map((_, i) => (
                       <button

@@ -116,14 +116,15 @@ for (const w of [trainer, owner, r1, r2, r3]) {
   if (w === owner || w === trainer) await assert.rejects(planFor(admin, access), /different/);
   else await act(admin, access);
 }
-await assert.rejects(planFor(owner, { ...approve, target: r1.address }), /different/);
-await assert.rejects(planFor(r1, funding), /separate/);
+// Having a reviewer profile does not permit spending another wallet’s funds.
+await assert.rejects(planFor(r1, funding), /account changed/);
 await assert.rejects(planFor(owner, { ...approve, target: owner.address }), /different/);
 for (const w of [owner, trainer]) await assert.rejects(planFor(w, review), /eligible/);
 assert(data);
 const forged = { ...data, answers: ["altered", "Delivery", ""] };
 await assert.rejects(propose(rpc, r1.address, review, forged), /eligible/);
 await act(r1, review);
+await assert.rejects(planFor(owner, { ...approve, target: r1.address }), /already reviewed/);
 await assert.rejects(planFor(r1, review), /eligible/);
 await act(r2, { ...review, approve: false });
 assert((await work(r3)).canReview);
@@ -157,3 +158,46 @@ for (const [addr, amount] of [
   assert.equal(token.data.amount, amount);
 }
 console.log("PASS · 6 wallets, 72h, all 15 TEST accounted for.");
+
+// A reviewer and a labeller from the first campaign may each own an independent campaign.
+assert((await readRoles(rpc, r3.address)).reviewer);
+assert((await work(trainer)).trainer);
+const campaigns: Dataset[] = [];
+for (const participant of [r3, trainer]) {
+  const [balance] = await fundingAssets(rpc, participant.address);
+  const next = await propose(rpc, participant.address, {
+    kind: "fund",
+    name: "Independent campaign",
+    asset: balance,
+    reward: "0.1",
+    prompts: ["Where is my order?"],
+  });
+  assert(next.save);
+  campaigns.push(next.save);
+  await sign(participant, next.plan);
+  const roles = await readRoles(rpc, participant.address, next.save);
+  assert(roles.work?.owner);
+  assert.equal(roles.work.campaign.owner, participant.address);
+  assert(!roles.reviewer && !roles.work.trainer && !roles.work.canSubmit);
+  await assert.rejects(propose(rpc, participant.address, answer, next.save), /eligible/);
+  await assert.rejects(propose(rpc, participant.address, review, next.save), /eligible/);
+}
+console.log("PASS · reviewer and labeller funded separate campaigns with their own wallets.");
+// The same two participants now exchange roles, without self-labelling or self-review.
+data = campaigns[0];
+await act(r3, { ...approve, target: owner.address });
+await act(owner, answer);
+await act(admin, { kind: "reviewer", target: trainer.address, revoke: false });
+assert((await work(trainer)).canReview);
+await act(trainer, review);
+await assert.rejects(planFor(r3, review), /eligible/);
+await assert.rejects(planFor(r3, { ...approve, target: trainer.address }), /already reviewed/);
+data = campaigns[1];
+await act(trainer, { ...approve, target: r3.address });
+assert((await work(r3)).canSubmit);
+assert(!(await readRoles(rpc, r3.address, data)).reviewer);
+await act(r3, answer);
+await act(trainer, { ...approve, target: r3.address, revoke: true });
+for (const w of [trainer, r3]) await assert.rejects(planFor(w, review), /eligible/);
+assert((await work(r2)).canReview);
+console.log("PASS · one wallet can own, label and review in separate campaigns.");

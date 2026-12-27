@@ -94,8 +94,8 @@ export async function readRoles(rpc: Rpc, actor: Address, data?: Dataset, index 
   // A reviewer profile is global, but a participant can hold only one role here.
   // Keep the conflict check even after a labeller's permission has been revoked.
   const authored = subs.some((item) => item?.trainer === actor);
-  const trainer = hasAccess && !owner && !admin;
-  const eligibleReviewer = reviewer && !owner && !admin && !hasAccess && !authored;
+  const trainer = hasAccess && !owner;
+  const eligibleReviewer = reviewer && !owner && !hasAccess && !authored;
   return {
     ...base,
     reviewer: eligibleReviewer,
@@ -153,8 +153,7 @@ export async function propose(
   }
   if (!cfg) deny();
   if (request.kind === "fund") {
-    if (state.reviewer || work?.trainer)
-      throw Error("Use a separate organization wallet to create a campaign.");
+    // A new campaign has its own owner and permissions. Roles on other campaigns do not apply.
     if (Object.entries(shares).some(([k, v]) => cfg[k as keyof typeof shares] !== v))
       throw Error("Unsupported Devnet fee configuration.");
     const id = crypto.getRandomValues(new BigUint64Array(1))[0];
@@ -183,10 +182,7 @@ export async function propose(
     const ledger = chain(rpc, "confirmed");
     if (
       !revoke &&
-      (target === actor ||
-        target === cfg.admin ||
-        target === work?.campaign.owner ||
-        target === "11111111111111111111111111111111")
+      (target === work?.campaign.owner || target === "11111111111111111111111111111111")
     )
       throw Error("Use a different participant’s Solana address.");
     const verb = revoke ? "Revoke" : "Approve";
@@ -213,8 +209,7 @@ export async function propose(
     }
     if (!work?.owner || (!work.open && !revoke)) deny();
     if (!revoke) {
-      if (await ledger.reviewer(target))
-        throw Error("This address is a reviewer. Use a different labeller wallet.");
+      // A reviewer profile is global. Only a vote in this campaign prevents labelling here.
       const submitted = await Promise.all(
         work.subs.flatMap((s) => (s ? [submissionPda(work.key, s.taskIndex)] : [])),
       );

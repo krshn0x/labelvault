@@ -146,7 +146,7 @@ function CampaignPreview() {
       return;
     }
     if (!tour.current) return;
-    if (hidden) setWindowState("open");
+    setWindowState("zoomed");
     try {
       await tour.current.requestFullscreen();
     } catch {
@@ -154,7 +154,8 @@ function CampaignPreview() {
       setFullscreen(true);
     }
   }
-  const [windowState, setWindowState] = useState<"open" | "closed" | "minimized" | "zoomed">("open");
+  const [windowState, setWindowState] = useState<"open" | "closed" | "minimized" | "zoomed">("zoomed");
+  const restoreSize = useRef<"open" | "zoomed">("zoomed");
   const preview = useRef<HTMLElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const drag = useRef({ x: 0, y: 0 });
@@ -166,8 +167,9 @@ function CampaignPreview() {
       preview.current?.style.removeProperty("--x");
       preview.current?.style.removeProperty("--y");
     }
+    restoreSize.current = state === "closed" || zoomed ? "zoomed" : "open";
     setWindowState(state);
-    launcher.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => launcher.current?.focus({ preventScroll: true }));
   }
   function toggleZoom() {
     setWindowState(zoomed ? "open" : "zoomed");
@@ -176,9 +178,15 @@ function CampaignPreview() {
   return <figure className="lv-preview-tour" id="workflow" ref={tour} data-fullscreen={fullscreen}>
     <figcaption className="lv-demo-label">
       <span>Sample campaign</span>
-      <button type="button" onClick={() => setAlaska(!alaska)} aria-label={alaska ? "Switch to New Zealand" : "Switch to Alaska"}>
-        <Mountain size={16} /><span>{alaska ? "Denali, Alaska" : "Aoraki, New Zealand"}</span><ChevronDown size={13} />
-      </button>
+      {zoomed ? (
+        <button type="button" onClick={toggleZoom} aria-label="Show desktop">
+          <MoveDiagonal2 size={16} /><span>Show desktop</span>
+        </button>
+      ) : (
+        <button type="button" onClick={() => setAlaska(!alaska)} aria-label={alaska ? "Switch to New Zealand" : "Switch to Alaska"}>
+          <Mountain size={16} /><span>{alaska ? "Denali, Alaska" : "Aoraki, New Zealand"}</span><ChevronDown size={13} />
+        </button>
+      )}
       <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? "Exit full screen" : "Full screen"}>
         {fullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
         <span>{fullscreen ? "Exit full screen" : "Full screen"}</span>
@@ -214,7 +222,13 @@ function CampaignPreview() {
           <span className="lv-safari-url" aria-hidden="true">
             <LockKeyhole size={11} />labelvault-five.vercel.app<RotateCw size={13} />
           </span>
-          <span className="lv-safari-tools" aria-hidden="true"><Share /><Plus /><Copy /></span>
+          {fullscreen && zoomed ? (
+            <button className="lv-exit-screen" type="button" onClick={toggleFullscreen} aria-label="Exit full screen">
+              <Minimize size={16} /><span>Exit full screen</span>
+            </button>
+          ) : (
+            <span className="lv-safari-tools" aria-hidden="true"><Share /><Plus /><Copy /></span>
+          )}
         </div>
         <div className="lv-preview-body">
           <div className="lv-preview-nav" role="group" aria-label="Explore example campaign">
@@ -272,7 +286,7 @@ function CampaignPreview() {
           </div>
         </div>
       </section>
-      <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState("open")} />
+      <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState(restoreSize.current)} />
     </div>
   </figure>;
 }

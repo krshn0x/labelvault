@@ -106,3 +106,29 @@
 .wv .form select {min-width:0;max-width:100%}
 
 .wv #campaign-files { scroll-margin-top: 94px; }
+.wv fieldset.wv-library {
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid var(--border);
+}
+.wv-group {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  font-size: 13px;
+}
+.wv-group h3 { font-weight: 550; font-size: 15px; }
+.wv-group > p { margin-top: 12px; }
+.wv-row {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  text-align: left;
+  margin-top: 12px;
+  padding: 14px;
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+.wv-row span { color: var(--muted-foreground); }
+.wv-row:not(:disabled) { cursor: pointer; }
+.wv-row:not(:disabled) span:last-child { color: var(--primary); }
+.wv-row:not(:disabled):hover { border-color: var(--primary); }

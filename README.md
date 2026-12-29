@@ -4,7 +4,7 @@ LabelVault is a Solana escrow program and web app for human-reviewed AI training
 
 A trainer can see that the campaign is funded before taking a task. The owner can inspect a preview and challenge an accepted answer before payment. After settlement, each exported label carries the campaign address, task index and on-chain answer fingerprint.
 
-**[Open the campaign workspace](https://labelvault-five.vercel.app/wallet)** · Use distinct Phantom addresses for the organization, labeller and reviewers. The [wallet guide](web/WALLET-WORKSPACE.md) covers setup, signatures and campaign file exchange.
+**[Open the campaign workspace](https://labelvault-five.vercel.app/wallet)** · Use distinct Phantom addresses for the organization, labeller and reviewers. The [wallet guide](web/WALLET-WORKSPACE.md) covers setup, signatures and cross-device sync.
 
 **Solana Devnet** · [Program on Explorer](https://explorer.solana.com/address/5Gcnhh9acVyx2QTG9gtdG1gr4pLJhfTk7RR1wihH6cYn?cluster=devnet) · [Finalized upgrade](https://explorer.solana.com/tx/2duNbhs6obtQZTXBcJ3xXvJbf6NgzVAdW2P6ZzP3m9K5F97tn8834NFtqxkdoHTApH2y58RZE8hEd7Z98fXBzYny?cluster=devnet) · [Test results](#test-results)
 
@@ -112,7 +112,7 @@ buyback share  = floor(task price × buyback bps / 10,000)
 
 ## Architecture
 
-The current workspace talks directly to the Solana Devnet RPC through the generated client. The Anchor program enforces escrow, votes, deadlines and payouts. The diagram below documents the original hosted architecture for reference.
+The workspace reads Solana Devnet accounts through the generated client. The Next.js API verifies Phantom sign-in messages and uses a private Supabase Postgres schema for campaign content. The Anchor program enforces escrow, votes, deadlines and payouts. The diagram below documents the original hosted architecture for reference.
 
 ![Original architecture: the web app exchanges drafts with the API and requests signatures from the wallet. The wallet sends transactions to the Anchor program, which controls SPL escrow. The API reads finalized state over Solana RPC before publishing text in D1.](docs/diagrams/architecture.png)
 
@@ -137,9 +137,11 @@ The campaign ID is a little-endian `u64`. The task index is a little-endian `u32
 
 ![The campaign PDA controls escrow. Settlement pays three recipients atomically, while reviewers and the owner withdraw through separate instructions.](docs/diagrams/token-transfers.png)
 
-### Demo content and original architecture
+### Wallet identity and campaign content
 
-The current workspace stores prompts and answers in the browser and supports exchanging a campaign file between participants. Use non-sensitive data and share the file privately. The program records content fingerprints. See [the earlier hosted release](https://github.com/krshn0x/labelvault/tree/dfc5b59) for the historical storage design.
+Your Solana public address identifies your profile. Connect the same wallet on another device and select **Sign in & sync**. The workspace discovers campaigns and labeller approvals on Devnet. A reviewer needs an active on-chain profile and an invitation from the campaign owner for access to the synced dataset.
+
+The owner uploads prompts once. The API checks each answer, review note or veto reason against the confirmed author and fingerprint. A labeller sees their own submissions. An invited reviewer can inspect labels. Owners receive a short preview during the veto period and the full label after settlement. Notes are private to their author. Use non-sensitive Devnet data. See the [wallet guide](web/WALLET-WORKSPACE.md) to migrate a browser-only campaign.
 
 ## Instruction reference
 
@@ -217,7 +219,7 @@ The rehearsal checks that escrow covers all obligations, payments plus releases 
 
 ## Deployment
 
-Deploy the Next.js app from `web/` using the [Vercel guide](web/DEPLOY-VERCEL.md). The browser uses the public Devnet RPC and Phantom. It requires no hosted database or server secrets.
+Deploy the Next.js app from `web/` using the [Vercel guide](web/DEPLOY-VERCEL.md). The browser uses the public Devnet RPC and Phantom. Cross-device sync requires the private PostgreSQL connection and [workspace migration](supabase/migrations/202612290001_workspace.sql).
 
 The [FYEO remediation record](docs/security-remediation.md) documents the original integrated release and on-chain security fixes. A follow-up vendor scan remains unverified.
 
@@ -226,7 +228,8 @@ The [FYEO remediation record](docs/security-remediation.md) documents the origin
 | Path | Contents |
 | --- | --- |
 | [`programs/labelvault/src/lib.rs`](programs/labelvault/src/lib.rs) | Anchor instructions, account constraints, payout logic and errors |
-| [`web/app/`](web/app/) | Database-free demo entry point and wallet connection |
+| [`web/app/`](web/app/) | Wallet UI and workspace API |
+| [`web/server/`](web/server/) | Wallet sessions, campaign permissions and PostgreSQL access |
 | [`web/shared/`](web/shared/) | Dataset parser, funding arithmetic, account readers and generated client |
 | [`web/components/labelvault/`](web/components/labelvault/) | Landing, campaign funding and wallet UI |
 | [`web/cli/`](web/cli/) | Release checks, local rehearsals and resumable Devnet sessions |

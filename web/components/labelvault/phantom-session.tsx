@@ -35,6 +35,15 @@ export function active(accounts: readonly Account[]) {
   return accounts.find((a) => a.chains.some((c) => c.startsWith("solana:")));
 }
 
+function clearWorkspace(wallet: string) {
+  void fetch("/api/workspace", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "logout", wallet }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
 function useConnection() {
   const [wallet, setWallet] = useState<WalletConnection>();
   const [message, setMessage] = useState("");
@@ -72,12 +81,14 @@ function useConnection() {
       { on?: (e: "change", cb: (v: { accounts?: readonly Account[] }) => void) => () => void } | undefined;
     return events?.on?.("change", ({ accounts }) => {
       if (accounts) {
+        if (wallet && active(accounts)?.address !== wallet.account.address)
+          clearWorkspace(wallet.account.address);
         attempt.current++;
         setConnecting(false);
         select(provider, accounts);
       }
     });
-  }, [provider]);
+  }, [provider, wallet]);
   async function connect() {
     const id = ++attempt.current;
     setConnecting(true);
@@ -98,6 +109,7 @@ function useConnection() {
   }
   async function disconnect() {
     const id = ++attempt.current;
+    if (wallet) clearWorkspace(wallet.account.address);
     remember(false);
     setWallet(undefined);
     setMessage("");

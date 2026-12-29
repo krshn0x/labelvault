@@ -13,7 +13,7 @@
     "start": "next start",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "check": "next typegen && tsc --noEmit",
-    "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts cli/network.test.ts cli/identity.test.ts cli/finish.test.ts cli/release.test.ts cli/wallet.test.ts cli/phantom-signing.test.ts",
+    "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts cli/network.test.ts cli/identity.test.ts cli/finish.test.ts cli/release.test.ts cli/wallet.test.ts cli/phantom-signing.test.ts cli/workspace.test.ts",
     "test:devnet:release": "node --import tsx --test --test-reporter=spec cli/devnet-release.test.ts",
     "test:security": "tsx cli/security-rehearsal.ts",
     "demo": "tsx cli/rehearse.ts",
@@ -21,7 +21,8 @@
     "seed:devnet": "tsx cli/seed.ts",
     "identities:devnet": "tsx cli/identities.ts",
     "finish:devnet": "tsx cli/finish-devnet.ts",
-    "check:upgrade": "node --import tsx cli/check-upgrade.ts"
+    "check:upgrade": "node --import tsx cli/check-upgrade.ts",
+    "migrate:workspace": "node --import tsx cli/migrate-workspace.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
@@ -40,6 +41,7 @@
     "lucide-react": "^1.31.0",
     "next": "16.3.4",
     "next-themes": "^0.4.6",
+    "postgres": "3.4.8",
     "radix-ui": "^1.6.7",
     "react": "19.2.6",
     "react-day-picker": "^10.0.1",
@@ -55,6 +57,7 @@
   "devDependencies": {
     "@codama/nodes-from-anchor": "1.5.6",
     "@codama/renderers-js": "2.8.0",
+    "@electric-sql/pglite": "0.3.15",
     "@tailwindcss/postcss": "4.2.1",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",

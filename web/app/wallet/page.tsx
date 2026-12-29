@@ -5,11 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { active, errorText, usePhantom } from "@/components/labelvault/phantom-session";
 import { address } from "@solana/kit";
 import { ArrowLeft, CheckCircle2, RefreshCw, ShieldCheck, Wallet, ExternalLink } from "lucide-react";
-import {
-  type Account,
-  type WalletConnection,
-  shortAddress,
-} from "@/components/labelvault/types";
+import { type Account, type WalletConnection, shortAddress } from "@/components/labelvault/types";
 import { DEVNET_CHAIN, DEVNET_RPC, hex, rpcFor } from "@/shared/chain";
 import { SubmissionStatus as Status } from "@/shared/generated";
 import { FundCampaign } from "@/components/labelvault/fund-campaign";
@@ -17,10 +13,11 @@ import { verifyDevnetRpc } from "@/shared/network";
 import { authority, sol, units, WRAPPED_SOL } from "@/shared/wallet-funding";
 import { preview, signAndSend, confirm, type Preview } from "@/shared/live-signing";
 import { dataset, propose, readRoles, type Roles, type Dataset, type Request } from "@/shared/wallet-roles";
+import { CampaignLibrary, ReviewerSharing, useLibrary } from "@/components/labelvault/campaign-library";
 import "./wallet.css";
 
 const rpc = rpcFor(DEVNET_RPC);
-const prefix = "labelvault:wallet:v1:";
+
 function remaining(deadline: bigint, now: number) {
   const seconds = Math.max(0, Number(deadline) - now);
   if (!seconds) return "Window closed";
@@ -141,6 +138,8 @@ export default function WalletPage() {
 }
 function Workspace({ wallet }: { wallet: WalletConnection }) {
   const actor = address(wallet.account.address);
+  const prefix = "labelvault:wallet:v2:" + actor + ":";
+  const library = useLibrary(wallet);
   const [data, setData] = useState<Dataset>();
   const [index, setIndex] = useState(0);
   const [saved, setSaved] = useState<string[]>([]);
@@ -157,6 +156,10 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
   const alive = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const work = state?.work;
+  const remote = library.remote?.dataset.campaign === data?.campaign ? library.remote : undefined;
+  const cloud = library.session?.authenticated;
+  const [online, setOnline] = useState(false);
+  const [executing, setExecuting] = useState(false);
   const signing = wallet.provider.features["solana:signTransaction"] as Signing | undefined;
   const supported =
     wallet.account.chains.includes(DEVNET_CHAIN) &&
@@ -193,7 +196,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
       clearInterval(timer);
       clearTimeout(init);
     };
-  }, []);
+  }, [prefix]);
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -229,7 +232,31 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
     setIndex(i);
     refresh((v) => v + 1);
   }
+  async function openCloud(key: string, i?: number) {
+    try {
+      const copy = await library.open(key, i);
+      assertActive();
+      localStorage.removeItem(prefix + "current");
+      setOnline(true);
+      reload(copy.dataset, copy.index);
+    } catch (e) {
+      if (online) select();
+      throw e;
+    }
+  }
+  async function publish(next: Dataset) {
+    await library.save({
+      action: "publish",
+      campaign: next.campaign,
+      name: next.name,
+      prompts: next.prompts,
+    });
+    await library.refresh();
+    await openCloud(next.campaign);
+  }
   function select(next?: Dataset) {
+    library.clear();
+    setOnline(false);
     try {
       if (next) {
         localStorage.setItem(prefix + next.campaign, JSON.stringify(next));
@@ -251,7 +278,8 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
     }
   }
   async function execute(label: string, fn: () => Promise<void>) {
-    if (busy) return;
+    if (busy || executing) return;
+    setExecuting(true);
     setBusy(label);
     setError("");
     try {
@@ -259,6 +287,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
     } catch (e) {
       setError(errorText(e));
     } finally {
+      setExecuting(false);
       setBusy("");
     }
   }
@@ -282,6 +311,15 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
   }
   function simulate(request: Request) {
     void execute("Simulating on Devnet…", async () => {
+      if (library.session?.configured && ["fund", "answer", "review", "veto"].includes(request.kind)) {
+        if (
+          !cloud ||
+          !(await library.request<{ authenticated: boolean }>({ action: "status" })).authenticated
+        ) {
+          await library.refresh();
+          throw Error("Select Sign in & sync in the wallet library before submitting this action.");
+        }
+      }
       if (!supported) throw Error("Enable Solana Devnet signing in Phantom.");
       assertActive();
       await verifyDevnetRpc(rpc);
@@ -293,7 +331,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
   }
   async function sign() {
     if (!prepared || !signing) return;
-    const { p, save } = prepared;
+    const { p, save, request } = prepared;
     setReceipt("");
     setConfirmed(false);
     setPrepared(undefined);
@@ -314,7 +352,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
       (signature) => {
         assertActive();
         // Keep the plaintext available even if the RPC times out after submission.
-        if (save) {
+        if (save && !online) {
           localStorage.setItem(prefix + save.campaign, JSON.stringify(save));
           setSaved((s) => [save.campaign, ...s.filter((k) => k !== save.campaign)]);
         }
@@ -327,25 +365,59 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
       },
       ({ fee, debit }) => {
         assertActive();
-        const change = debit === null ? "Net wallet change unavailable" :
-          debit < 0n ? "Net wallet credit " + sol(-debit) : "Total wallet debit " + sol(debit);
-        return window.confirm([
-          p.plan.title + " · Solana Devnet",
-          "Phantom increased the network fee from " + sol(p.fee) + " to " + sol(fee) + ".",
-          change + " including fees.",
-          "Fee payer " + actor,
-          ...p.plan.description,
-          "Send this signed transaction with the updated fee?",
-        ].join("\n\n"));
+        const change =
+          debit === null
+            ? "Net wallet change unavailable"
+            : debit < 0n
+              ? "Net wallet credit " + sol(-debit)
+              : "Total wallet debit " + sol(debit);
+        return window.confirm(
+          [
+            p.plan.title + " · Solana Devnet",
+            "Phantom increased the network fee from " + sol(p.fee) + " to " + sol(fee) + ".",
+            change + " including fees.",
+            "Fee payer " + actor,
+            ...p.plan.description,
+            "Send this signed transaction with the updated fee?",
+          ].join("\n\n"),
+        );
       },
     );
     await confirm(rpc, sig);
     if (!alive.current) return;
     setConfirmed(true);
-    if (save) {
-      localStorage.setItem(prefix + "current", save.campaign);
+    if (save && !online) localStorage.setItem(prefix + "current", save.campaign);
+    const next = save ?? data;
+    const task = save && save.campaign !== data?.campaign ? 0 : index;
+    setBusy("Syncing confirmed changes…");
+    try {
+      if (cloud && request.kind === "fund" && save) await publish(save);
+      else if (cloud && next) {
+        if (request.kind === "answer" || request.kind === "review" || request.kind === "veto") {
+          await library.save({
+            action: "entry",
+            campaign: next.campaign,
+            index,
+            kind: request.kind,
+            text: request.text.trim(),
+          });
+        }
+        if (online) await openCloud(next.campaign, task);
+        else reload(next, task);
+        await library.refresh();
+      } else {
+        reload(next, task);
+        await library.refresh();
+      }
+    } catch (e) {
+      if (!online) reload(next, task);
+      else if (library.remote) refresh((v) => v + 1);
+      setError(
+        "Transaction confirmed. Do not resubmit. " +
+          errorText(e) +
+          " Check the wallet library for pending sync.",
+      );
     }
-    reload(save ?? data, save?.campaign !== data?.campaign && save ? 0 : index);
   }
   const roles = [
     state?.admin && "Admin",
@@ -353,12 +425,13 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
     work?.trainer && "Labeller",
     state?.reviewer && "Reviewer",
   ].filter(Boolean);
-  const disabled = !!busy || !!prepared;
+  const disabled = executing || !!busy || !!prepared;
   const previewStale = !!prepared && now * 1000 - prepared.p.created > 48000;
   const sub = work?.sub,
     answer = work?.answers[index],
     expired = !!sub && now >= Number(sub.windowEnd);
-  const amount = (value: bigint) => work?.campaign.mint === WRAPPED_SOL ? sol(value) : units(value, work!.decimals);
+  const amount = (value: bigint) =>
+    work?.campaign.mint === WRAPPED_SOL ? sol(value) : units(value, work!.decimals);
   const status = sub
     ? ["In review", "Owner window", "Reviewers rejected", "Owner vetoed", "Settled", "Expired"][sub.status]
     : work?.open
@@ -393,13 +466,19 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                 : "Wallet access"}
             </h2>
           </div>
-          <button disabled={disabled} className="text-button" onClick={() => reload()}>
+          <button
+            disabled={disabled}
+            className="text-button"
+            onClick={() =>
+              online && data ? void execute("Refreshing…", () => openCloud(data.campaign, index)) : reload()
+            }
+          >
             <RefreshCw size={14} /> Refresh permissions
           </button>
         </div>
         <p className="muted">
-          Your wallet can own, label and review across different campaigns. Each campaign needs
-          separate wallets for its owner, labellers and reviewers.
+          Your wallet can own, label and review across different campaigns. Each campaign needs separate
+          wallets for its owner, labellers and reviewers.
         </p>
         <div className="wv-feedback" ref={feedback}>
           {busy && (
@@ -447,9 +526,9 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
               {explorer(authority)}
             </div>
             <p className="muted">
-              This wallet becomes the admin and receives treasury and buyback shares. Preview the fee,
-              then choose <strong>Sign in Phantom</strong> and confirm in the extension. Connecting alone
-              does not activate the program.
+              This wallet becomes the admin and receives treasury and buyback shares. Preview the fee, then
+              choose <strong>Sign in Phantom</strong> and confirm in the extension. Connecting alone does not
+              activate the program.
             </p>
             <div>
               <button
@@ -475,10 +554,22 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
         {state?.cfg && (
           <div className="line">
             <span className="muted">Active · 72h review · 72h owner veto</span>
-            {!data && <a className="text-button" href="#campaign-files">Open an existing campaign</a>}
+            {!data && (
+              <a className="text-button" href="#campaign-library">
+                Open an existing campaign
+              </a>
+            )}
           </div>
         )}
       </section>
+      <CampaignLibrary
+        library={library}
+        disabled={disabled}
+        run={execute}
+        open={openCloud}
+        local={select}
+        prefix={prefix}
+      />
       {!data && (
         <fieldset disabled={disabled} className="stack">
           <FundCampaign
@@ -501,15 +592,39 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
               )}
             </div>
             <p className="muted">
-              Use test data only. This browser shares prompts and plaintext answers between accounts. For
-              another device, exchange the latest campaign file privately. Answer fingerprints are verified
-              on-chain. Only import prompts from a trusted source.
+              Use test data only. Local backups contain plaintext. Only import files from trusted sources.
+              {online ? " Viewing the synced dataset." : data ? " Viewing a local copy." : ""}
             </p>
+            {work?.owner &&
+              data &&
+              !online &&
+              cloud &&
+              (library.rows.some((r) => r.campaign === data.campaign && r.name) ? (
+                <button
+                  className="button outline"
+                  onClick={() => void execute("Opening synced copy…", () => openCloud(data.campaign))}
+                >
+                  Open synced copy
+                </button>
+              ) : (
+                <div className="notice stack">
+                  <p>
+                    Upload this campaign’s name and {data.prompts.length} prompts for approved participants.
+                    This preserves the existing escrow.
+                  </p>
+                  <button
+                    className="button primary"
+                    onClick={() => void execute("Syncing dataset…", () => publish(data))}
+                  >
+                    Sync this campaign
+                  </button>
+                </div>
+              ))}
             <div className="wv-pair">
               <label>
                 Saved in this browser
                 <select
-                  value={data?.campaign ?? ""}
+                  value={online ? "" : (data?.campaign ?? "")}
                   onChange={(e) => {
                     const id = e.target.value;
                     if (!id) return select();
@@ -520,9 +635,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                     }
                   }}
                 >
-                  <option value="">
-                    Select a campaign
-                  </option>
+                  <option value="">Select a campaign</option>
                   {saved.map((id) => (
                     <option key={id} value={id}>
                       {shortAddress(id, 9, 8)}
@@ -567,8 +680,8 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
             <fieldset disabled={!supported} className="stack">
               {state.reviewer && !data && (
                 <p className="notice">
-                  Open the latest campaign file from the labeller to review submitted answers.
-                  Campaigns you own or label are excluded.
+                  Open an invitation in your review queue to review submitted answers. Campaigns you own or
+                  label are excluded.
                 </p>
               )}
               {work && (state.admin || work.owner) && (
@@ -577,6 +690,17 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                   {state.admin && <Access kind="reviewer" simulate={simulate} />}
                 </div>
               )}
+              {data && work?.owner && remote && (
+                <ReviewerSharing
+                  reviewers={remote.reviewers}
+                  share={(target, revoke) =>
+                    void execute("Updating reviewer access…", async () => {
+                      await library.request({ action: "share", campaign: data.campaign, target, revoke });
+                      await openCloud(data.campaign, index);
+                    })
+                  }
+                />
+              )}
               {data && work && (
                 <section className="panel stack form" key={work.key + index}>
                   <div className="line">
@@ -584,25 +708,39 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                     <span className="actions">Owner {explorer(work.campaign.owner)}</span>
                   </div>
                   <div className="line">
-                    <span className="actions">{work.campaign.mint === WRAPPED_SOL ? "Devnet SOL · wrapped in escrow" : <>Token mint {explorer(work.campaign.mint)}</>}</span>
+                    <span className="actions">
+                      {work.campaign.mint === WRAPPED_SOL ? (
+                        "Devnet SOL · wrapped in escrow"
+                      ) : (
+                        <>Token mint {explorer(work.campaign.mint)}</>
+                      )}
+                    </span>
                     <span className="muted">
                       {work.campaign.submittedCount} of {work.campaign.taskCount} tasks submitted
                     </span>
                   </div>
-                  {!work.owner && !work.trainer && !state.reviewer && !work.subs.some(item => item?.trainer === actor) && (
-                    <div className="notice">
-                      <span>
-                        To label, ask the campaign owner to approve your address. To review, ask the program
-                        administrator {state.cfg && explorer(state.cfg.admin)} for access. Refresh permissions after approval.
-                      </span>
-                    </div>
-                  )}
+                  {!work.owner &&
+                    !work.trainer &&
+                    !state.reviewer &&
+                    !work.subs.some((item) => item?.trainer === actor) && (
+                      <div className="notice">
+                        <span>
+                          To label, ask the campaign owner to approve your address. To review, ask the program
+                          administrator {state.cfg && explorer(state.cfg.admin)} for access. Refresh
+                          permissions after approval.
+                        </span>
+                      </div>
+                    )}
                   <div className="actions wv-tasks">
                     {data.prompts.map((_, i) => (
                       <button
                         className={i === index ? "button primary" : "button outline"}
                         key={i}
-                        onClick={() => reload(data, i)}
+                        onClick={() =>
+                          online
+                            ? void execute("Loading task…", () => openCloud(data.campaign, i))
+                            : reload(data, i)
+                        }
                       >
                         Task {i + 1}
                       </button>
@@ -627,10 +765,11 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                         </span>
                       </div>
                       <p className="muted">Answer fingerprint · {hex(sub.answerHash)}</p>
-                      {work.owner && sub.status === Status.Accepted && answer ? (
+                      {work.owner && sub.status === Status.Accepted && (answer || remote?.previews[index]) ? (
                         <p className="notice">
                           Answer preview ·{" "}
-                          {answer.slice(0, Math.max(1, Math.min(180, Math.floor(answer.length / 3))))}…
+                          {remote?.previews[index] ||
+                            answer?.slice(0, Math.min(180, Math.floor(answer.length / 3))) + "…"}
                         </p>
                       ) : sub.trainer !== actor &&
                         !state.reviewer &&
@@ -645,7 +784,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                         </p>
                       ) : (
                         <p>
-                          Import the labeller’s latest campaign file to verify the answer before reviewing.
+                          Waiting for the labeller to sync the answer. Refresh permissions after it uploads.
                         </p>
                       )}
                       {(sub.status === Status.Accepted || sub.status === Status.AwaitingReview) && (
@@ -655,6 +794,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                           <strong>{remaining(sub.windowEnd, now)}</strong>
                         </p>
                       )}
+                      {remote?.notes[index] && <p className="notice">Your note · {remote.notes[index]}</p>}
                       {work.review && (
                         <p>
                           Your vote · {work.review.approve ? "Approved" : "Rejected"} · {work.review.rating}/5{" "}

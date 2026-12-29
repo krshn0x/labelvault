@@ -1,15 +1,20 @@
-import { address, createNoopSigner, type Address, type Instruction } from "@solana/kit";
+import { getCreateAccountWithSeedInstruction } from "@solana-program/system";
 import {
-  AccountState,
-  fetchAllMaybeMint,
+  address,
+  createAddressWithSeed,
+  createNoopSigner,
+  type Address,
+  type Instruction,
+} from "@solana/kit";
+import {
+  getCloseAccountInstruction,
+  getInitializeAccount3Instruction,
   fetchMint,
-  fetchToken,
-  getTokenDecoder,
   getTokenSize,
   getMintSize,
   TOKEN_PROGRAM_ADDRESS,
 } from "@solana-program/token";
-import { APPROVAL_WINDOW, ata, configPda, programDataPda, fromBase64, type Rpc } from "./chain";
+import { APPROVAL_WINDOW, ata, configPda, programDataPda, type Rpc } from "./chain";
 import * as ix from "./generated";
 import { campaignFunding } from "./funding";
 
@@ -22,7 +27,9 @@ export type Plan = {
   instructions: Instruction[];
 };
 
-export const sol = (value: bigint) => (Number(value) / 1e9).toFixed(9).replace(/\.?0+$/, "") + " SOL";
+export const WRAPPED_SOL = address("So11111111111111111111111111111111111111112");
+export const sol = (value: bigint) =>
+  (value < 0n ? "-" : "") + units(value < 0n ? -value : value, 9) + " SOL";
 
 export async function initialize(owner: Address): Promise<Plan> {
   return {
@@ -48,8 +55,6 @@ export async function initialize(owner: Address): Promise<Plan> {
   };
 }
 
-export type Asset = { mint: Address; source: Address; decimals: number; balance: bigint };
-
 function checkMint(mint: Awaited<ReturnType<typeof fetchMint>>) {
   if (
     mint.programAddress !== TOKEN_PROGRAM_ADDRESS ||
@@ -59,38 +64,6 @@ function checkMint(mint: Awaited<ReturnType<typeof fetchMint>>) {
   )
     throw Error("Choose an initialized classic SPL mint without a freeze authority.");
   return mint.data.decimals;
-}
-
-export async function fundingAssets(rpc: Rpc, actor: Address): Promise<Asset[]> {
-  const { value } = await rpc
-    .getTokenAccountsByOwner(
-      actor,
-      { programId: TOKEN_PROGRAM_ADDRESS },
-      { encoding: "base64", commitment: "confirmed" },
-    )
-    .send();
-  const candidates = value.flatMap(({ pubkey, account }) => {
-    const bytes = fromBase64(account.data[0]);
-    if (account.owner !== TOKEN_PROGRAM_ADDRESS || bytes.length !== getTokenSize()) return [];
-    const t = getTokenDecoder().decode(bytes);
-    return t.owner === actor && t.state === AccountState.Initialized && t.amount > 0n
-      ? [{ mint: t.mint, source: pubkey, balance: t.amount }]
-      : [];
-  });
-  const results: Asset[] = [];
-  for (let i = 0; i < candidates.length; i += 100) {
-    const batch = candidates.slice(i, i + 100);
-    const mints = await fetchAllMaybeMint(
-      rpc,
-      batch.map((c) => c.mint),
-      { commitment: "confirmed" },
-    );
-    mints.forEach((m, j) => {
-      if (!m.exists || m.data.freezeAuthority.__option !== "None" || !m.data.isInitialized) return;
-      results.push({ ...batch[j], decimals: checkMint(m) });
-    });
-  }
-  return results;
 }
 
 export async function mintDecimals(rpc: Rpc, mint: Address) {
@@ -106,77 +79,98 @@ export function fundingQuote(input: string, decimals: number, count: number) {
   if (!/^\d{1,20}(?:\.\d+)?$/.test(input) || input.length > 280)
     throw Error("Enter a positive reward per task.");
   const [whole, part = ""] = input.split(".");
-  if (part.length > decimals) throw Error("This token accepts up to " + decimals + " decimal places.");
+  if (part.length > decimals) throw Error("SOL accepts up to " + decimals + " decimal places.");
   const reward = BigInt(whole + part.padEnd(decimals, "0"));
   if (reward <= 0n) throw Error("The reward must be positive.");
   const quote = campaignFunding(reward, count, shares);
-  if (!quote.reviewFee)
-    throw Error("Increase the reward so each reviewer can earn at least one token base unit.");
+  if (!quote.reviewFee) throw Error("Increase the reward so each reviewer can earn at least one lamport.");
   return quote;
 }
+export async function fundingBalance(rpc: Rpc, owner: Address) {
+  const [wallet, campaignRent, temporaryRent] = await Promise.all([
+    rpc.getBalance(owner, { commitment: "confirmed" }).send(),
+    rpc.getMinimumBalanceForRentExemption(BigInt(ix.getCampaignSize())).send(),
+    rpc.getMinimumBalanceForRentExemption(BigInt(getTokenSize())).send(),
+  ]);
+  return { balance: wallet.value, rent: campaignRent + temporaryRent, temporaryRent };
+}
+
+// The System Program requires a fresh address. Never reuse, drain or close a wallet's existing WSOL account.
+export async function temporarySol(owner: Address, rent: bigint, deposit = 0n) {
+  const signer = createNoopSigner(owner);
+  const seed = crypto.randomUUID().replaceAll("-", "");
+  const account = await createAddressWithSeed({
+    baseAddress: owner,
+    seed,
+    programAddress: TOKEN_PROGRAM_ADDRESS,
+  });
+  return {
+    account,
+    prepare: [
+      getCreateAccountWithSeedInstruction({
+        payer: signer,
+        newAccount: account,
+        base: owner,
+        seed,
+        amount: rent + deposit,
+        space: BigInt(getTokenSize()),
+        programAddress: TOKEN_PROGRAM_ADDRESS,
+      }),
+      getInitializeAccount3Instruction({ account, mint: WRAPPED_SOL, owner }),
+    ],
+    close: getCloseAccountInstruction({ account, destination: owner, owner: signer }),
+  };
+}
+
 export async function fundCampaign(
   rpc: Rpc,
   ownerAddress: Address,
   campaign: Address,
   id: bigint,
   count: number,
-  asset: Asset,
   input: string,
 ): Promise<Plan> {
-  const { source, mint } = asset;
-  const [decimals, token] = await Promise.all([
-    mintDecimals(rpc, mint),
-    fetchToken(rpc, source, { commitment: "confirmed" }),
-  ]);
-  if (
-    token.programAddress !== TOKEN_PROGRAM_ADDRESS ||
-    token.space !== BigInt(getTokenSize()) ||
-    token.data.owner !== ownerAddress ||
-    token.data.mint !== mint ||
-    token.data.state !== AccountState.Initialized ||
-    asset.decimals !== decimals
-  )
-    throw Error("The selected token account changed. Refresh balances and choose it again.");
-  const q = fundingQuote(input, decimals, count);
-  if (q.totalDeposit > token.data.amount)
-    throw Error("Insufficient token balance. Reduce the reward or task count.");
-  const escrow = await ata(campaign, mint);
-  const display = (v: bigint) => units(v, decimals);
+  const q = fundingQuote(input, 9, count);
+  const { balance, rent, temporaryRent } = await fundingBalance(rpc, ownerAddress);
+  if (balance <= q.totalDeposit + rent + temporaryRent)
+    throw Error("Insufficient Devnet SOL for escrow, rent and the network fee.");
+  const temp = await temporarySol(ownerAddress, temporaryRent, q.totalDeposit);
+  const escrow = await ata(campaign, WRAPPED_SOL);
   return {
     title: "Fund campaign",
     description: [
-      "Deposit " +
-        display(q.totalDeposit) +
-        " tokens for " +
-        count +
-        " tasks. Remaining balance " +
-        display(token.data.amount - q.totalDeposit) +
-        ".",
-      "Mint " + mint,
-      "Source " + source,
+      "Deposit " + sol(q.totalDeposit) + " for " + count + " tasks on Devnet.",
+      "Only the deposit is wrapped for escrow. Account rent is " +
+        sol(rent) +
+        ". Another " +
+        sol(temporaryRent) +
+        " is needed temporarily and returned in this transaction.",
       "Escrow " + escrow,
       "Campaign " + campaign,
       "Per task · labeller " +
-        display(q.trainerReward) +
+        sol(q.trainerReward) +
         " · each approving reviewer " +
-        display(q.reviewFee) +
+        sol(q.reviewFee) +
         " · treasury " +
-        display(q.treasuryShare) +
+        sol(q.treasuryShare) +
         " · buyback " +
-        display(q.buybackShare),
+        sol(q.buybackShare),
+      "Settlement pays the labeller, treasury and buyback in wrapped SOL. Reviewer claims and owner refunds return SOL.",
     ],
     instructions: [
+      ...temp.prepare,
       ix.getCreateCampaignInstruction({
         owner: createNoopSigner(ownerAddress),
         config: await configPda(),
-        mint,
+        mint: WRAPPED_SOL,
         campaign,
         escrow,
-        ownerToken: source,
+        ownerToken: temp.account,
         campaignId: id,
         trainerReward: q.trainerReward,
         taskCount: count,
       }),
+      temp.close,
     ],
   };
 }

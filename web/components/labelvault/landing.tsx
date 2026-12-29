@@ -57,19 +57,19 @@ const roles = [
 
 const questions = [
   ["What kinds of data can I label?", "LabelVault supports text prompts and written answers. You can ask labellers to classify a product review, route a support ticket to the right team, or compare two replies and explain which one better answers a question."],
-  ["Do I need a wallet to try LabelVault?", "Yes. Open LabelVault in Chrome and connect Phantom. Each participant signs their own transactions on Solana Devnet and needs Devnet SOL for fees and account rent."],
+  ["Do I need a wallet to try LabelVault?", "Yes. Open LabelVault in Chrome and connect Phantom. Each participant signs their own transactions on Solana Devnet and uses Devnet SOL for funding, rewards, network fees and account rent."],
   ["What can I upload?", "Add up to " + MAX_TASKS + " text prompts per campaign. Use a CSV column named prompt or a prompt field on each JSONL line."],
   ["What if the reviewers disagree?", "A third reviewer breaks the tie. Two matching votes decide whether the answer passes. Labellers cannot review their own submissions. The two approving reviewers earn fees after accepted work settles. Rejected work pays no fees and returns the task budget to its owner."],
   ["Can an owner reject an accepted answer?", "Yes. The owner can preview the answer and reject it with a reason before the window closes. The owner has 72 hours from acceptance. After that, anyone can submit the settlement transaction for an eligible answer. The owner can then export the full answer."],
   ["What happens to unused funds?", "Closing stops new submissions and releases the budget for untouched tasks. The owner can withdraw released funds. Unreviewed submissions have a 72-hour deadline. After it passes, anyone can expire the submission and release its budget. Escrow continues to reserve accepted rewards and earned fees."],
-  ["What does Solana record?", "The program records campaign terms, votes, token transfers and fingerprints of the content. Prompts and answers stay in this browser. Share the campaign file privately with other devices. Settled JSONL records include each answer’s fingerprint."],
+  ["What does Solana record?", "The program records campaign terms, votes, wrapped SOL transfers and fingerprints of the content. Prompts and answers stay in this browser. Share the campaign file privately with other devices. Settled JSONL records include each answer’s fingerprint."],
 ];
 
 const demoShares = { trainerBps: 4000, reviewerBps: 3000, treasuryBps: 1500, buybackBps: 1500 };
-const unit = 1_000_000n;
+const sampleReward = 2_000_000n; // 0.002 Devnet SOL
 
-function tokens(value: bigint) {
-  const [whole, fraction = ""] = formatScaledUnits(value, 6).split(".");
+function solAmount(value: bigint) {
+  const [whole, fraction = ""] = formatScaledUnits(value, 9).split(".");
   return whole + "." + fraction.padEnd(2, "0");
 }
 
@@ -88,7 +88,7 @@ const exampleTasks = [
 const tasks = exampleTasks.map(([prompt, status, label], i) => ({
   id: String(i + 1).padStart(2, "0"), prompt, status, label,
 }));
-const sample = campaignFunding(2n * unit, tasks.length, demoShares);
+const sample = campaignFunding(sampleReward, tasks.length, demoShares);
 const submitted = tasks.filter(({ status }) => status !== "Open");
 const settled = submitted.filter(({ status }) => status === "Settled");
 
@@ -245,7 +245,7 @@ function CampaignPreview() {
               <span className="lv-preview-funded"><i /> Funded</span>
             </div>
             <dl className="lv-preview-stats">
-              <div><dt><LockKeyhole size={14} /> Initial deposit</dt><dd>{tokens(sample.totalDeposit)} <small>tokens</small></dd></div>
+              <div><dt><LockKeyhole size={14} /> Initial deposit</dt><dd>{solAmount(sample.totalDeposit)} <small>SOL</small></dd></div>
               <div><dt><ListChecks size={15} /> Submitted</dt><dd>{submitted.length} <small>/ {sample.taskCount}</small></dd></div>
               <div><dt><CircleCheck size={14} /> Settled</dt><dd>{settled.length} <small>/ {sample.taskCount}</small></dd></div>
             </dl>
@@ -259,7 +259,7 @@ function CampaignPreview() {
                   ["Labeller reward", sample.trainerReward], ["Reviewer reserve", sample.reviewFee * 3n],
                   ["Treasury", sample.treasuryShare], ["Buyback", sample.buybackShare],
                 ] as const).map(([label, amount]) => <div className="lv-example-row" key={label}>
-                  <dt>{label}</dt><dd>{tokens(amount)} tokens</dd>
+                  <dt>{label}</dt><dd>{solAmount(amount)} SOL</dd>
                 </div>)}</dl>
               </> : <>
                 <h3>{section === "Overview" ? "Recent submissions" : section === "Reviews" ? "Review results" : "All tasks"}</h3>
@@ -274,7 +274,7 @@ function CampaignPreview() {
                       </summary>
                       <div className="lv-tour-answer">
                         <strong>{label ? label + " · 2 approvals" : "Awaiting a label"}</strong>
-                        <span>{status === "Settled" ? tokens(sample.trainerReward) + " tokens paid to the labeller."
+                        <span>{status === "Settled" ? solAmount(sample.trainerReward) + " SOL paid to the labeller as wrapped SOL."
                           : status === "Accepted" ? "The owner has 72 hours from acceptance to veto this label."
                           : "An authorized labeller can submit a response."}</span>
                       </div>
@@ -340,11 +340,11 @@ function RoleExample({ role }: { role: (typeof roles)[number]["id"] }) {
     {role === "organizations" && (
       <div className="lv-escrow-slip">
         <div><LockKeyhole size={14} />Initial deposit</div>
-        <strong>{tokens(sample.totalDeposit)} <small>tokens</small></strong>
+        <strong>{solAmount(sample.totalDeposit)} <small>SOL</small></strong>
         <div className="lv-task-bars" aria-hidden="true">
           {tasks.map(task => <i key={task.id} />)}
         </div>
-        <span>{sample.taskCount} tasks × {tokens(sample.pricePerTask)} tokens</span>
+        <span>{sample.taskCount} tasks × {solAmount(sample.pricePerTask)} SOL</span>
       </div>
     )}
     {role === "trainers" && (
@@ -393,8 +393,7 @@ function CampaignRoles() {
 
 function Pricing() {
   const [count, setCount] = useState(sample.taskCount);
-  const reward = 2;
-  const quote = campaignFunding(BigInt(reward * Number(unit)), count, demoShares);
+  const quote = campaignFunding(sampleReward, count, demoShares);
   const allocations = [
     ["Labeller reward", demoShares.trainerBps, quote.trainerReward],
     ["Reviewer reserve", demoShares.reviewerBps, quote.reviewFee * 3n],
@@ -405,7 +404,7 @@ function Pricing() {
     <div>
       <span className="lv-overline"><LockKeyhole size={15} /> Escrow calculator</span>
       <h2 id="price-title">Plan your budget.</h2>
-      <p className="lv-lead">Estimate the escrow deposit for a reward of 2 tokens per settled task. Choose the actual token and reward when you fund the campaign.</p>
+      <p className="lv-lead">Estimate the escrow deposit for a reward of 0.002 SOL per settled task. Set your reward in Devnet SOL when you fund the campaign.</p>
       <div className="lv-slider">
         <label htmlFor="task-count">Number of tasks <strong>{count}</strong></label>
         <input id="task-count" type="range" min={1} max={MAX_TASKS} value={count} onChange={e => setCount(e.target.valueAsNumber)} />
@@ -415,14 +414,14 @@ function Pricing() {
     <div className="lv-estimate">
       <div aria-live="polite" aria-atomic="true">
         <span>Estimated deposit</span>
-        <strong>{tokens(quote.totalDeposit)} <small>tokens</small></strong>
-        <p>{count} {count === 1 ? "task" : "tasks"} × {tokens(quote.pricePerTask)} tokens per task</p>
+        <strong>{solAmount(quote.totalDeposit)} <small>SOL</small></strong>
+        <p>{count} {count === 1 ? "task" : "tasks"} × {solAmount(quote.pricePerTask)} SOL per task</p>
       </div>
       <div className="lv-split" aria-hidden="true">{allocations.map(([name, bps]) => <i key={name} style={{ flex: bps }} />)}</div>
       <dl className="lv-receipt">
-        {allocations.map(([name, bps, amount]) => <div key={name}><dt>{name} <span>{bps / 100}%</span></dt><dd>{tokens(amount)} tokens</dd></div>)}
+        {allocations.map(([name, bps, amount]) => <div key={name}><dt>{name} <span>{bps / 100}%</span></dt><dd>{solAmount(amount)} SOL</dd></div>)}
       </dl>
-      <p>After settlement, each approving reviewer can claim {tokens(quote.reviewFee)} tokens. The owner can withdraw the remaining {tokens(quote.reviewFee)} tokens from the reviewer reserve per task.</p>
+      <p>After settlement, each approving reviewer can claim {solAmount(quote.reviewFee)} SOL. The owner can withdraw the remaining {solAmount(quote.reviewFee)} SOL from the reviewer reserve per task.</p>
       <Link className="text-button" href="/wallet?new=1">Create campaign <ArrowUpRight size={16} /></Link>
     </div>
   </section>;

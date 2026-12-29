@@ -45,7 +45,7 @@ prompt
 "Classify the sentiment and explain why. The service was slow, but the food was excellent."
 ```
 
-The owner selects an existing funded classic SPL token account with no mint freeze authority, sets the labeller reward and reviews the exact deposit. After the owner confirms in Phantom, the program creates the campaign and transfers the budget into escrow in one transaction. The owner then approves labeller addresses for that campaign. The administrator approves separate reviewer wallets.
+The owner sets the labeller reward in Devnet SOL and reviews the deposit, rent and network fee. The website wraps the exact deposit for classic SPL escrow in the same transaction. The labeller, treasury and buyback receive wrapped SOL. Owner withdrawals and reviewer claims unwrap automatically. After the owner confirms in Phantom, the program creates the campaign and transfers the budget into escrow in one transaction. The owner then approves labeller addresses for that campaign. The administrator approves separate reviewer wallets.
 
 ### 2. Submit and review
 
@@ -74,7 +74,7 @@ The organization exports settled records as JSONL. Each record contains the camp
 
 ## Escrow accounting
 
-**A 1-token trainer reward requires a 2.5-token deposit per task** under the demo configuration. The trainer receives 40% of the task price. The program reserves 30% for review, 15% for the treasury and 15% for the buyback destination. The example uses a six-decimal test mint, so one token equals 1,000,000 base units.
+**A 1-token trainer reward requires a 2.5-token deposit per task** under the demo configuration. The trainer receives 40% of the task price. The program reserves 30% for review, 15% for the treasury and 15% for the buyback destination. This historical accounting example uses a six-decimal test mint. The wallet app uses nine-decimal Devnet SOL. A 0.002 SOL reward requires 0.005 SOL per task.
 
 ![A 2,500,000-unit task reserves 1,000,000 for the trainer, three reviewer slots of 250,000 and two protocol shares of 375,000](docs/diagrams/task-price.png)
 

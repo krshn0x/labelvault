@@ -14,7 +14,7 @@ import { DEVNET_CHAIN, DEVNET_RPC, hex, rpcFor } from "@/shared/chain";
 import { SubmissionStatus as Status } from "@/shared/generated";
 import { FundCampaign } from "@/components/labelvault/fund-campaign";
 import { verifyDevnetRpc } from "@/shared/network";
-import { authority, sol, units } from "@/shared/wallet-funding";
+import { authority, sol, units, WRAPPED_SOL } from "@/shared/wallet-funding";
 import { preview, signAndSend, confirm, type Preview } from "@/shared/live-signing";
 import { dataset, propose, readRoles, type Roles, type Dataset, type Request } from "@/shared/wallet-roles";
 import "./wallet.css";
@@ -344,6 +344,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
   const sub = work?.sub,
     answer = work?.answers[index],
     expired = !!sub && now >= Number(sub.windowEnd);
+  const amount = (value: bigint) => work?.campaign.mint === WRAPPED_SOL ? sol(value) : units(value, work!.decimals);
   const status = sub
     ? ["In review", "Owner window", "Reviewers rejected", "Owner vetoed", "Settled", "Expired"][sub.status]
     : work?.open
@@ -447,7 +448,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
             </div>
             <ol className="wv-steps">
               <li>
-                <strong>2 · Fund a campaign</strong>Upload a dataset, select a funded token account and review
+                <strong>2 · Fund a campaign</strong>Upload a dataset, set a reward in Devnet SOL and review
                 the escrow deposit in Phantom.
               </li>
               <li>
@@ -569,7 +570,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                     <span className="actions">Owner {explorer(work.campaign.owner)}</span>
                   </div>
                   <div className="line">
-                    <span className="actions">Token mint {explorer(work.campaign.mint)}</span>
+                    <span className="actions">{work.campaign.mint === WRAPPED_SOL ? "Devnet SOL · wrapped in escrow" : <>Token mint {explorer(work.campaign.mint)}</>}</span>
                     <span className="muted">
                       {work.campaign.submittedCount} of {work.campaign.taskCount} tasks submitted
                     </span>
@@ -594,7 +595,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                     ))}
                   </div>
                   <p className="eyebrow">
-                    {status} · {units(work.campaign.reward, work.decimals)} labeller reward
+                    {status} · {amount(work.campaign.reward)} labeller reward
                   </p>
                   <h3>{data.prompts[index]}</h3>
                   {!sub && work.open && !work.canSubmit && (
@@ -685,7 +686,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                         ))}
                       {work.canClaim && (
                         <button className="button primary" onClick={() => simulate({ kind: "claim" })}>
-                          Preview claim · {units(work.campaign.reviewFee, work.decimals)}
+                          Preview claim · {amount(work.campaign.reviewFee)}
                         </button>
                       )}
                     </>
@@ -699,7 +700,7 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
                       )}
                       {work.campaign.released > 0n && (
                         <button className="button outline" onClick={() => simulate({ kind: "withdraw" })}>
-                          Withdraw {units(work.campaign.released, work.decimals)}
+                          Withdraw {amount(work.campaign.released)}
                         </button>
                       )}
                       {work.open && (
@@ -732,8 +733,10 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
             <p>
               Fee {sol(prepared.p.fee)} ·{" "}
               {prepared.p.debit === null
-                ? "Rent not estimated"
-                : "Net wallet debit including rent " + sol(prepared.p.debit)}
+                ? "Net wallet change unavailable"
+                : prepared.p.debit < 0n
+                  ? "Net wallet credit " + sol(-prepared.p.debit)
+                  : "Total debit including fees and rent " + sol(prepared.p.debit)}
             </p>
             <p className="muted">
               This preview has not submitted anything. Sign and confirm in Phantom to continue.

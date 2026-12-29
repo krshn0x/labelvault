@@ -24,9 +24,12 @@ import {
   shares,
   units,
   mintDecimals,
-  type Asset,
+  WRAPPED_SOL,
+  temporarySol,
+  sol,
   type Plan,
 } from "./wallet-funding";
+import { getTokenSize } from "@solana-program/token";
 import { MAX_TASKS } from "./dataset";
 
 export type Dataset = { name: string; campaign: Address; prompts: string[]; answers: string[] };
@@ -121,7 +124,7 @@ export async function readRoles(rpc: Rpc, actor: Address, data?: Dataset, index 
 export type Roles = Awaited<ReturnType<typeof readRoles>>;
 export type Request =
   | { kind: "setup" | "claim" | "close" | "withdraw" | "expire" | "settle" }
-  | { kind: "fund"; name: string; prompts: string[]; asset: Asset; reward: string }
+  | { kind: "fund"; name: string; prompts: string[]; reward: string }
   | { kind: "trainer" | "reviewer"; target: string; revoke: boolean }
   | { kind: "answer" | "veto"; text: string }
   | { kind: "review"; text: string; approve: boolean; rating: number };
@@ -165,25 +168,14 @@ export async function propose(
       prompts: request.prompts,
       answers: request.prompts.map(() => ""),
     });
-    const plan = await fundCampaign(
-      rpc,
-      actor,
-      campaign,
-      id,
-      save.prompts.length,
-      request.asset,
-      request.reward,
-    );
+    const plan = await fundCampaign(rpc, actor, campaign, id, save.prompts.length, request.reward);
     return { plan, save };
   }
   if (request.kind === "trainer" || request.kind === "reviewer") {
     const target = address(request.target.trim());
     const { revoke } = request;
     const ledger = chain(rpc, "confirmed");
-    if (
-      !revoke &&
-      (target === work?.campaign.owner || target === "11111111111111111111111111111111")
-    )
+    if (!revoke && (target === work?.campaign.owner || target === "11111111111111111111111111111111"))
       throw Error("Use a different participant’s Solana address.");
     const verb = revoke ? "Revoke" : "Approve";
     if (request.kind === "reviewer") {
@@ -258,19 +250,29 @@ export async function propose(
       save: { ...data, answers },
     };
   }
+  const decimals = work.decimals;
+  async function receive(amount: bigint, instruction: (destination: Address) => Instruction) {
+    if (mint !== WRAPPED_SOL)
+      return {
+        description: [units(amount, decimals) + " to " + actor, "Mint " + mint],
+        instructions: [await ensureAta(signer, actor, mint), instruction(await ata(actor, mint))],
+      };
+    const rent = await rpc.getMinimumBalanceForRentExemption(BigInt(getTokenSize())).send();
+    const temp = await temporarySol(actor, rent);
+    return {
+      description: [
+        sol(amount) + " to " + actor,
+        "Temporary rent of " + sol(rent) + " returns when SOL is unwrapped.",
+      ],
+      instructions: [...temp.prepare, instruction(temp.account), temp.close],
+    };
+  }
   if (request.kind === "withdraw") {
     if (!owner || !c.released) deny();
-    return action(
-      "Withdraw released funds",
-      [units(c.released, work.decimals) + " to " + actor, "Mint " + mint],
-      await ensureAta(signer, actor, mint),
-      ix.getWithdrawReleasedInstruction({
-        owner: signer,
-        campaign,
-        escrow,
-        ownerToken: await ata(actor, mint),
-      }),
+    const payout = await receive(c.released, (ownerToken) =>
+      ix.getWithdrawReleasedInstruction({ owner: signer, campaign, escrow, ownerToken }),
     );
+    return action("Withdraw released funds", payout.description, ...payout.instructions);
   }
   if (request.kind === "close") {
     if (!owner || !work.open) deny();
@@ -325,19 +327,17 @@ export async function propose(
   }
   if (request.kind === "claim") {
     if (!work.canClaim) deny();
-    return action(
-      "Claim review fee",
-      [task, units(c.reviewFee, work.decimals) + " to " + actor, "Mint " + mint],
-      await ensureAta(signer, actor, mint),
+    const payout = await receive(c.reviewFee, (reviewerToken) =>
       ix.getClaimReviewFeeInstruction({
         reviewer: signer,
         campaign,
         submission,
         review,
         escrow,
-        reviewerToken: await ata(actor, mint),
+        reviewerToken,
       }),
     );
+    return action("Claim review fee", [task, ...payout.description], ...payout.instructions);
   }
   if (request.kind === "settle") {
     if (sub.status !== Status.Accepted) deny();
@@ -347,7 +347,7 @@ export async function propose(
       "Settle submission",
       [
         task,
-        "Mint " + mint,
+        mint === WRAPPED_SOL ? "Recipients receive wrapped SOL on Devnet." : "Mint " + mint,
         ...dest.map(
           (d, i) => units([c.reward, c.treasuryShare, c.buybackShare][i], work.decimals) + " to " + d,
         ),

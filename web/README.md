@@ -1,6 +1,6 @@
 # LabelVault on Solana Devnet
 
-[Open the campaign workspace](https://labelvault-five.vercel.app/wallet) or follow [the wallet guide](WALLET-WORKSPACE.md). The connected Phantom address determines access. Each transaction is simulated before explicit wallet approval. Campaigns use existing SPL tokens and on-chain deadlines.
+[Open the campaign workspace](https://labelvault-five.vercel.app/wallet) or follow [the wallet guide](WALLET-WORKSPACE.md). The connected Phantom address determines access. Each transaction is simulated before explicit wallet approval. New campaigns use Devnet SOL wrapped automatically for classic SPL escrow. Existing campaigns retain their original currency.
 
 ## Development
 

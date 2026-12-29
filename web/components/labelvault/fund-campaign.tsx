@@ -3,9 +3,8 @@ import { type Address } from "@solana/kit";
 import { FileUp, RefreshCw, Wallet } from "lucide-react";
 import { type Rpc } from "@/shared/chain";
 import { parseDataset, DatasetError, MAX_TASKS } from "@/shared/dataset";
-import { fundingAssets, fundingQuote, units, type Asset } from "@/shared/wallet-funding";
+import { fundingBalance, fundingQuote, sol } from "@/shared/wallet-funding";
 import { type Request } from "@/shared/wallet-roles";
-import { shortAddress } from "./types";
 
 export function FundCampaign({
   rpc,
@@ -20,22 +19,20 @@ export function FundCampaign({
 }) {
   const [name, setName] = useState("");
   const [reward, setReward] = useState("");
-  const [assets, setAssets] = useState<Asset[]>();
-  const [selection, setSelection] = useState("");
+  const [funds, setFunds] = useState<Awaited<ReturnType<typeof fundingBalance>>>();
   const [error, setError] = useState("");
   const [revision, refresh] = useState(0);
   const [fileError, setFileError] = useState("");
   const [prompts, setPrompts] = useState<string[]>([]);
   const [file, setFile] = useState("");
-  const asset = assets?.find((item) => item.source === selection);
   useEffect(() => {
     let stale = false;
-    fundingAssets(rpc, actor)
+    fundingBalance(rpc, actor)
       .then((result) => {
-        if (!stale) setAssets(result);
+        if (!stale) setFunds(result);
       })
       .catch(() => {
-        if (!stale) setError("Devnet could not load your token accounts. Refresh balances to try again.");
+        if (!stale) setError("Devnet could not load your SOL balance. Refresh balance to try again.");
       });
     return () => {
       stale = true;
@@ -68,19 +65,19 @@ export function FundCampaign({
   }
   let quote: ReturnType<typeof fundingQuote> | undefined;
   let issue = "";
-  if (asset && reward && prompts.length) {
+  if (funds && reward && prompts.length) {
     try {
-      quote = fundingQuote(reward, asset.decimals, prompts.length);
-      if (quote.totalDeposit > asset.balance)
-        issue = "Insufficient tokens for this deposit. Reduce the reward or choose a different account.";
+      quote = fundingQuote(reward, 9, prompts.length);
+      if (quote.totalDeposit + funds.rent + funds.temporaryRent >= funds.balance)
+        issue = "Insufficient Devnet SOL for the deposit, rent and fee. Reduce the reward or add test SOL.";
     } catch (e) {
       issue = e instanceof Error ? e.message : "Check the reward.";
     }
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (fundingReady && asset && quote && !issue && name.trim())
-      onReview({ kind: "fund", asset, name: name.trim(), reward, prompts });
+    if (fundingReady && funds && quote && !issue && name.trim())
+      onReview({ kind: "fund", name: name.trim(), reward, prompts });
   }
   return (
     <form className="panel stack form" onSubmit={submit}>
@@ -126,76 +123,62 @@ export function FundCampaign({
         </details>
       )}
       <div className="line">
-        <h3>Funding account</h3>
+        <h3>Devnet SOL</h3>
         <button
           type="button"
           className="text-button"
           onClick={() => {
-            setAssets(undefined);
-            setSelection("");
+            setFunds(undefined);
             setError("");
             refresh((v) => v + 1);
           }}
         >
-          <RefreshCw size={14} /> Refresh balances
+          <RefreshCw size={14} /> Refresh balance
         </button>
       </div>
       {error ? (
         <p role="alert" className="notice error">
           {error}
         </p>
-      ) : !assets ? (
-        <p role="status">Checking Devnet balances…</p>
-      ) : !assets.length ? (
-        <p className="notice">
-          No eligible token balance. Use a funded classic SPL token account with no mint freeze authority.
-          Devnet SOL pays transaction fees separately.
-        </p>
+      ) : !funds ? (
+        <p role="status">Checking Devnet SOL balance…</p>
       ) : (
-        <div className="wv-pair">
-          <label>
-            Mint and available balance
-            <select required value={selection} onChange={(e) => setSelection(e.target.value)}>
-              <option value="">Choose an existing token</option>
-              {assets.map((a) => (
-                <option key={a.source} value={a.source}>
-                  {shortAddress(a.mint, 7, 6)} · {units(a.balance, a.decimals)} available ·{" "}
-                  {shortAddress(a.source, 4, 4)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Labeller reward per task
-            <input
-              required
-              inputMode="decimal"
-              maxLength={80}
-              placeholder="Enter token amount"
-              value={reward}
-              onChange={(e) => setReward(e.target.value.trim())}
-            />
-          </label>
+        <div className="line">
+          <span>Wallet balance</span>
+          <strong>{sol(funds.balance)}</strong>
         </div>
       )}
-      {asset && <p className="muted">Verify the mint before signing · {asset.mint}</p>}
-      {asset && quote && (
+      {funds?.balance === 0n && (
+        <p className="notice">Add test SOL to this wallet on Solana Devnet to fund a campaign.</p>
+      )}
+      <label>
+        Labeller reward per task (SOL)
+        <input
+          required
+          inputMode="decimal"
+          maxLength={30}
+          placeholder="0.002"
+          value={reward}
+          onChange={(e) => setReward(e.target.value.trim())}
+        />
+      </label>
+      {funds && quote && (
         <div className="metrics" aria-live="polite">
           <div>
             <span>Escrow deposit</span>
-            <strong>{units(quote.totalDeposit, asset.decimals)}</strong>
+            <strong>{sol(quote.totalDeposit)}</strong>
           </div>
           <div>
             <span>Cost per task</span>
-            <strong>{units(quote.pricePerTask, asset.decimals)}</strong>
+            <strong>{sol(quote.pricePerTask)}</strong>
           </div>
           <div>
             <span>Each approving reviewer</span>
-            <strong>{units(quote.reviewFee, asset.decimals)}</strong>
+            <strong>{sol(quote.reviewFee)}</strong>
           </div>
           <div>
-            <span>Remaining balance</span>
-            <strong>{issue ? "—" : units(asset.balance - quote.totalDeposit, asset.decimals)}</strong>
+            <span>Campaign and escrow rent</span>
+            <strong>{sol(funds.rent)}</strong>
           </div>
         </div>
       )}
@@ -206,8 +189,11 @@ export function FundCampaign({
       )}
       <p className="muted">
         {fundingReady ? (
-          <>Review the escrow and network fee first. Choose <strong>Fund campaign in Phantom</strong> to
-            sign. The campaign starts after confirmation.</>
+          <>
+            Test SOL is wrapped automatically for escrow. Review the deposit, rent and network fee before
+            signing. Choose <strong>Fund campaign in Phantom</strong> to sign. The campaign starts after
+            confirmation.
+          </>
         ) : (
           "Funding requires an active Devnet configuration and a wallet with Devnet signing enabled. Keep this page open to retain your draft."
         )}

@@ -7,19 +7,12 @@ import {
   partiallySignTransaction,
   type KeyPairSigner,
 } from "@solana/kit";
-import {
-  fetchToken,
-  getMintSize,
-  getInitializeMint2Instruction,
-  getMintToInstruction,
-  TOKEN_PROGRAM_ADDRESS,
-} from "@solana-program/token";
-import { getCreateAccountInstruction } from "@solana-program/system";
-import { ata, rpcFor, ensureAta } from "../shared/chain";
-import { initialize, fundingAssets, type Plan } from "../shared/wallet-funding";
+import { fetchToken } from "@solana-program/token";
+import { ata, rpcFor } from "../shared/chain";
+import { initialize, fundingBalance, WRAPPED_SOL, type Plan } from "../shared/wallet-funding";
 import { signAndSend, preview, confirm } from "../shared/live-signing";
 import { propose, readRoles, dataset, type Dataset, type Request } from "../shared/wallet-roles";
-import { localTestPayer, send } from "./fixture";
+import { localTestPayer } from "./fixture";
 const url = "http://127.0.0.1:18939";
 if (process.env.LABELVAULT_KEYPAIR)
   throw Error("Unset LABELVAULT_KEYPAIR. This rehearsal only uses disposable keys.");
@@ -53,51 +46,38 @@ async function sign(w: KeyPairSigner, plan: Plan) {
   );
   await confirm(rpc, sig);
   console.log(plan.title);
+  return BigInt(p.fee);
 }
 let data: Dataset | undefined;
 const planFor = (w: KeyPairSigner, request: Request, i = 0) => propose(rpc, w.address, request, data, i);
 async function act(w: KeyPairSigner, request: Request, i = 0) {
   const proposal = await planFor(w, request, i);
-  await sign(w, proposal.plan);
+  const fee = await sign(w, proposal.plan);
   if (proposal.save) data = dataset(JSON.parse(JSON.stringify(proposal.save)));
+  return fee;
 }
 const work = async (w: KeyPairSigner, i = 0) => (await readRoles(rpc, w.address, data, i)).work!;
 const review = { kind: "review", text: "Verified the categorization", rating: 5, approve: true } as const;
 const answer = { kind: "answer", text: "Billing" } as const;
 await sign(admin, await initialize(admin.address));
-// Seed a balance on the isolated validator before opening the application workflow.
+const balance = async (wallet: KeyPairSigner) => BigInt((await fundingBalance(rpc, wallet.address)).balance);
 const unit = 1_000_000n;
-const mintSigner = await generateKeyPairSigner(),
-  mint = mintSigner.address;
-const size = BigInt(getMintSize()),
-  rent = await rpc.getMinimumBalanceForRentExemption(size).send();
-const source = await ata(owner.address, mint);
-await send(rpc, admin, "Fund fixture wallet", [
-  getCreateAccountInstruction({
-    payer: admin,
-    newAccount: mintSigner,
-    lamports: rent,
-    space: size,
-    programAddress: TOKEN_PROGRAM_ADDRESS,
-  }),
-  getInitializeMint2Instruction({ mint, decimals: 6, mintAuthority: admin.address, freezeAuthority: null }),
-  await ensureAta(admin, owner.address, mint),
-  getMintToInstruction({ mint, token: source, mintAuthority: admin, amount: 16n * unit }),
-]);
-const [asset] = await fundingAssets(rpc, owner.address);
-assert.equal(asset.balance, 16n * unit);
+const { balance: before, rent } = await fundingBalance(rpc, owner.address);
 const fund = {
   kind: "fund",
   name: "Support",
-  asset,
-  reward: "2",
+  reward: "0.002",
   prompts: ["Charged twice", "Order missing", "Wrong size"],
 } as const;
 const funding = { ...fund, prompts: [...fund.prompts] };
 await assert.rejects(planFor(owner, { ...funding, reward: "3" }), /Insufficient/);
-await assert.rejects(planFor(trainer, funding), /account changed/);
-await act(owner, funding);
-assert.equal((await fetchToken(rpc, source, { commitment: "confirmed" })).data.amount, unit);
+const createFee = await act(owner, funding);
+assert.equal(before - (await balance(owner)), 15n * unit + rent + createFee);
+assert(data);
+const wrapped = async (address: KeyPairSigner["address"]) =>
+  (await fetchToken(rpc, await ata(address, WRAPPED_SOL), { commitment: "confirmed" })).data.amount;
+const escrow = () => wrapped(data!.campaign);
+assert.equal(await escrow(), 15n * unit);
 
 const approve = { kind: "trainer", target: trainer.address, revoke: false } as const;
 await assert.rejects(planFor(admin, approve), /eligible/);
@@ -116,8 +96,8 @@ for (const w of [trainer, owner, r1, r2, r3]) {
   if (w === owner || w === trainer) await assert.rejects(planFor(admin, access), /different/);
   else await act(admin, access);
 }
-// Having a reviewer profile does not permit spending another wallet’s funds.
-await assert.rejects(planFor(r1, funding), /account changed/);
+// A reviewer funding another campaign can only debit their own wallet.
+assert.equal((await planFor(r1, funding)).plan.instructions[0].accounts![0].address, r1.address);
 await assert.rejects(planFor(owner, { ...approve, target: owner.address }), /different/);
 for (const w of [owner, trainer]) await assert.rejects(planFor(w, review), /eligible/);
 assert(data);
@@ -137,38 +117,32 @@ assert.equal(accepted.campaign.approvalWindowSecs, 259200n);
 await assert.rejects(act(owner, { kind: "settle" }), /Simulation failed/);
 await control("surfnet_timeTravel", [{ absoluteTimestamp: Number(accepted.sub!.windowEnd + 2n) * 1000 }]);
 await act(owner, { kind: "settle" });
+assert.equal(await wrapped(trainer.address), 2n * unit);
+assert.equal(await wrapped(admin.address), 1_500_000n);
 await assert.rejects(planFor(r2, { kind: "claim" }), /eligible/);
 await act(admin, { kind: "reviewer", target: r1.address, revoke: true });
 assert(!(await readRoles(rpc, r1.address, data)).reviewer);
 for (const w of [r1, r3]) {
-  await act(w, { kind: "claim" });
+  const start = await balance(w);
+  const fee = await act(w, { kind: "claim" });
+  assert.equal((await balance(w)) - start + fee, unit / 2n);
   await assert.rejects(planFor(w, { kind: "claim" }), /eligible/);
 }
 await act(owner, { kind: "close" });
-await act(owner, { kind: "withdraw" });
-for (const [addr, amount] of [
-  [r1.address, unit / 2n],
-  [r3.address, unit / 2n],
-  [trainer.address, 2n * unit],
-  [owner.address, 11500000n],
-  [admin.address, 1500000n],
-  [data.campaign, 0n],
-] as const) {
-  const token = await fetchToken(rpc, await ata(addr, accepted.campaign.mint), { commitment: "confirmed" });
-  assert.equal(token.data.amount, amount);
-}
-console.log("PASS · 6 wallets, 72h, all 15 TEST accounted for.");
+const ownerStart = await balance(owner);
+const withdrawFee = await act(owner, { kind: "withdraw" });
+assert.equal((await balance(owner)) - ownerStart + withdrawFee, 10_500_000n);
+assert.equal(await escrow(), 0n);
+console.log("PASS · 6 wallets, 72h, all 0.015 SOL accounted for, rent intact.");
 
 // A reviewer and a labeller from the first campaign may each own an independent campaign.
 assert((await readRoles(rpc, r3.address)).reviewer);
 assert((await work(trainer)).trainer);
 const campaigns: Dataset[] = [];
 for (const participant of [r3, trainer]) {
-  const [balance] = await fundingAssets(rpc, participant.address);
   const next = await propose(rpc, participant.address, {
     kind: "fund",
     name: "Independent campaign",
-    asset: balance,
     reward: "0.1",
     prompts: ["Where is my order?"],
   });

@@ -13,7 +13,7 @@
     "start": "next start",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "check": "next typegen && tsc --noEmit",
-    "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts cli/network.test.ts cli/identity.test.ts cli/finish.test.ts cli/release.test.ts cli/wallet.test.ts",
+    "test:backend": "node --import tsx --test cli/dataset.test.ts cli/review-queue.test.ts cli/network.test.ts cli/identity.test.ts cli/finish.test.ts cli/release.test.ts cli/wallet.test.ts cli/phantom-signing.test.ts",
     "test:devnet:release": "node --import tsx --test --test-reporter=spec cli/devnet-release.test.ts",
     "test:security": "tsx cli/security-rehearsal.ts",
     "demo": "tsx cli/rehearse.ts",

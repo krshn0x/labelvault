@@ -309,20 +309,34 @@ function Workspace({ wallet }: { wallet: WalletConnection }) {
           transaction,
         });
         assertActive();
+        return result.signedTransaction;
+      },
+      (signature) => {
+        assertActive();
         // Keep the plaintext available even if the RPC times out after submission.
         if (save) {
           localStorage.setItem(prefix + save.campaign, JSON.stringify(save));
           setSaved((s) => [save.campaign, ...s.filter((k) => k !== save.campaign)]);
         }
-        return result.signedTransaction;
-      },
-      (signature) => {
         setReceipt(signature);
         setBusy("Confirming on Devnet…");
       },
       async () => {
         await verifyDevnetRpc(rpc);
         assertActive();
+      },
+      ({ fee, debit }) => {
+        assertActive();
+        const change = debit === null ? "Net wallet change unavailable" :
+          debit < 0n ? "Net wallet credit " + sol(-debit) : "Total wallet debit " + sol(debit);
+        return window.confirm([
+          p.plan.title + " · Solana Devnet",
+          "Phantom increased the network fee from " + sol(p.fee) + " to " + sol(fee) + ".",
+          change + " including fees.",
+          "Fee payer " + actor,
+          ...p.plan.description,
+          "Send this signed transaction with the updated fee?",
+        ].join("\n\n"));
       },
     );
     await confirm(rpc, sig);

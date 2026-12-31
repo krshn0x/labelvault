@@ -123,13 +123,19 @@ function CampaignPreview() {
   const [section, setSection] = useState<typeof previewSections[number]["label"]>("Overview");
   const [alaska, setAlaska] = useState(true);
   const tour = useRef<HTMLElement>(null);
+  const [windowState, setWindowState] = useState<"open" | "closed" | "minimized" | "zoomed">("open");
   const [fullscreen, setFullscreen] = useState(false);
+  function exitFullscreen() {
+    setFullscreen(false);
+    setWindowState(state => state === "zoomed" ? "open" : state);
+  }
   useEffect(() => {
     function update() {
-      setFullscreen(document.fullscreenElement === tour.current);
+      if (document.fullscreenElement === tour.current) setFullscreen(true);
+      else exitFullscreen();
     }
     function escape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !document.fullscreenElement) setFullscreen(false);
+      if (event.key === "Escape" && !document.fullscreenElement) exitFullscreen();
     }
     document.addEventListener("fullscreenchange", update);
     document.addEventListener("keydown", escape);
@@ -142,7 +148,7 @@ function CampaignPreview() {
   async function toggleFullscreen() {
     if (fullscreen) {
       if (document.fullscreenElement === tour.current) await document.exitFullscreen();
-      else setFullscreen(false);
+      else exitFullscreen();
       return;
     }
     if (!tour.current) return;
@@ -154,8 +160,6 @@ function CampaignPreview() {
       setFullscreen(true);
     }
   }
-  const [windowState, setWindowState] = useState<"open" | "closed" | "minimized" | "zoomed">("zoomed");
-  const restoreSize = useRef<"open" | "zoomed">("zoomed");
   const preview = useRef<HTMLElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const drag = useRef({ x: 0, y: 0 });
@@ -167,7 +171,6 @@ function CampaignPreview() {
       preview.current?.style.removeProperty("--x");
       preview.current?.style.removeProperty("--y");
     }
-    restoreSize.current = state === "closed" || zoomed ? "zoomed" : "open";
     setWindowState(state);
     requestAnimationFrame(() => launcher.current?.focus({ preventScroll: true }));
   }
@@ -286,7 +289,7 @@ function CampaignPreview() {
           </div>
         </div>
       </section>
-      <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState(restoreSize.current)} />
+      <DesktopDock launcher={launcher} running={windowState !== "closed"} onOpen={() => setWindowState("open")} />
     </div>
   </figure>;
 }
